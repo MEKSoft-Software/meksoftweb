@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0f172a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="MEKSoft">
+<meta name="referrer" content="no-referrer">
+<title>MEKSoft Web</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="static/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="static/icon-180.png">
+<link rel="stylesheet" href="static/css/app.css?v=0.8.31-brand-navy">
+</head>
+<body>
+<div class="app">
+  <header class="header">
+    <button id="btn-side" class="hbtn" title="Menüyü göster / gizle">☰</button>
+    <b class="corp">KURUMSAL KAYNAK YÖNETİMİ - MEKSoft® Web - MEHMET ENGİN KARATAŞ</b>
+    <span class="spacer"></span>
+    <span class="muted syncwrap"><i class="syncdot" id="syncdot"></i><span id="sync-label">Başlatılıyor...</span></span>
+    <button id="btn-refresh" class="hbtn" title="Şimdi yenile">⟳</button>
+    <button id="btn-settings" class="hbtn" title="Ayarlar">⚙</button>
+    <span class="datebadge" id="today"></span>
+  </header>
+  <div class="body">
+    <aside class="sidebar" id="sidebar">
+      <div class="brand"><a href="https://teknostalji.my.canva.site/" target="_blank" rel="noopener" id="brand">MEKSoft® Web</a><small>OLAP · OLTP · SQL · ERP</small></div>
+      <nav class="nav" id="nav"></nav>
+      <div class="sidefoot">KURUMSAL KAYNAK YÖNETİMİ<br>KARAR DESTEK SİSTEMLERİ</div>
+    </aside>
+    <main class="main"><div class="page" id="page"></div></main>
+  </div>
+  <nav class="bottombar" id="bottombar"></nav>
+  <div class="statusbar">
+    <button id="btn-sidebar-dummy" style="display:none"></button>
+    <span class="sel" id="status-sel">Seçim: 0 kayıt | TL: 0,00 | USD: 0,00 | EURO: 0,00</span>
+    <button id="btn-filter" title="Başlığa tıklayınca Excel tipi filtre açılır">Filtre Aç/Kapa</button>
+  </div>
+</div>
+<div class="gate" id="gate" hidden></div>
+<script src="vendor/sql-wasm.js"></script>
+<script charset="utf-8" src="config.js?v=0.8.31-brand-navy"></script>
+<script charset="utf-8" src="static/js/core.js?v=0.8.31-brand-navy"></script>
+<script charset="utf-8" src="static/js/charts.js?v=0.8.31-brand-navy"></script>
+<script charset="utf-8" src="static/js/local_api.js?v=0.8.31-brand-navy"></script>
+<script charset="utf-8" src="static/js/source.js?v=0.8.31-brand-navy"></script>
+<script charset="utf-8" src="static/js/p_main.js?v=0.8.31-brand-navy"></script>
+<script charset="utf-8" src="static/js/p_people.js?v=0.8.31-brand-navy"></script>
+<script charset="utf-8" src="static/js/p_budget.js?v=0.8.31-brand-navy"></script>
+<script charset="utf-8" src="static/js/p_reports.js?v=0.8.31-brand-navy"></script>
+<script charset="utf-8" src="static/js/app_integration_0831.js?v=0.8.31-brand-navy"></script>
+</body>
+</html>

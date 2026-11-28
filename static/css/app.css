@@ -365,3 +365,44 @@ body.mobile .dt.widemode th:first-child{background:var(--th)}
 .accounts-tracking .summary{margin:0 0 2px;line-height:1.35}
 @media(max-width:1200px){.accounts-tracking .cards{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:760px){.accounts-tracking .cards{grid-template-columns:repeat(2,minmax(0,1fr))}.accounts-tracking .account-summary-toolbar{flex-wrap:wrap}}
+
+
+/* ===================== v0.8.32: Telefonda dikey kaydırma düzeltmesi =====================
+   Sorun: .app/.page ekran yüksekliğine kilitli, içerik flex ile sıkıştırılıyordu (tablolar 0-2px'e
+   çöküyor, alt çubuklar tablonun üstüne biniyordu). Telefonda sayfa serbestçe uzar ve kaydırılır;
+   tablolar kendi makul yüksekliğini korur, altta sabit çubuklar için yeterli boşluk bırakılır. */
+body.mobile .page{
+  overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch;overscroll-behavior-y:contain;
+  padding-bottom:calc(150px + env(safe-area-inset-bottom));
+}
+/* Sayfanın doğrudan çocukları ve iç iskeletler ekrana sığmak için küçülmesin; içerik kadar uzasın. */
+body.mobile .page>*{flex:0 0 auto!important;min-height:0}
+body.mobile .tracking,
+body.mobile .tracking .results,
+body.mobile .accounts-tracking .account-results,
+body.mobile .instrument-content,
+body.mobile .instrument-content>.instrument-table-host,
+body.mobile .split,
+body.mobile .split>.box,
+body.mobile .tabpane,
+body.mobile .box{
+  flex:0 0 auto!important;height:auto!important;max-height:none!important;min-height:0!important;overflow:visible;
+}
+body.mobile .tabpane.noscroll{overflow:visible}
+/* Tablolar: ekranın büyük kısmı kadar yükseklik; kendi içinde de kaydırılabilir. */
+body.mobile .instrument-content>.instrument-table-host,
+body.mobile .instrument-table-host{height:auto!important;min-height:0!important;flex:0 0 auto!important;display:block!important}
+body.mobile .dt,
+body.mobile .instrument-content>.instrument-table-host>.dt,
+body.mobile .instrument-table-host>.dt{
+  flex:0 0 auto!important;height:auto!important;min-height:320px!important;max-height:none!important;
+}
+body.mobile .dt-scroll,
+body.mobile .instrument-content>.instrument-table-host .dt-scroll{
+  flex:0 0 auto!important;min-height:240px!important;max-height:calc(100dvh - 190px)!important;
+  overflow:auto!important;-webkit-overflow-scrolling:touch;overscroll-behavior:auto;
+}
+body.mobile .chartbox{min-height:260px;flex:0 0 auto}
+/* Alt sabit çubuklar (durum satırı + sekme çubuğu) içeriğin üzerine binmesin. */
+body.mobile .statusbar{pointer-events:none}
+body.mobile .statusbar button{pointer-events:auto}

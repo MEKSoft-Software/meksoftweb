@@ -76,7 +76,7 @@ function openGeneralPerformanceChart(data) {
   if (!data.rows.length) { toast('Grafik oluşturmak için personel kaydı bulunamadı.'); return; }
   const st = { mode: 'bar', months: new Array(12).fill(true) };
   const area = h('div', { style: { flex: 1, minHeight: 0, overflow: 'auto', background: '#fff', border: '1px solid var(--line)', borderRadius: '6px', cursor: 'pointer', userSelect: 'none' }, title: 'Çubuk / çizgi görünümü için çift tıklayın' });
-  const body = h('div', { style: { display: 'flex', flexDirection: 'column', gap: '8px', flex: 1, minHeight: 0 } },
+  const body = h('div', { style: { display: 'flex', flexDirection: 'column', gap: '6px', flex: 1, minHeight: 0 } },
     h('div', { style: { textAlign: 'center' } }, h('div', { style: { fontSize: '18px', fontWeight: 700 } }, `TÜM PERSONELLERİN ÇALIŞMA PERFORMANSI - ${data.year}`),
       h('div', { class: 'muted' }, `Birim/personel bazında çalışma süresi • Tamamlanan ay: ${data.cutoff_month}`)), area);
   const svg = (W, H) => {
@@ -94,10 +94,14 @@ function openGeneralPerformanceChart(data) {
   const allCb = h('input', { type: 'checkbox', checked: true });
   const mcbs = MONTHS.map((m, i) => { const c = h('input', { type: 'checkbox', checked: true }); c.onchange = () => { st.months[i] = c.checked; allCb.checked = st.months.every(Boolean); draw(); }; return [m, c]; });
   allCb.onchange = () => { st.months.fill(allCb.checked); mcbs.forEach(([, c]) => { c.checked = allCb.checked; }); draw(); };
-  const lab = (t, c) => h('label', { style: { display: 'inline-flex', alignItems: 'center', gap: '3px', whiteSpace: 'nowrap' } }, c, t);
+  const lab = (t, c) => h('label', { style: { display: 'inline-flex', alignItems: 'center', gap: '4px', whiteSpace: 'nowrap', fontSize: '13px' } }, c, t);
+  const monthGrid = h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: '5px 8px', padding: '6px 2px' } }, ...mcbs.map(([m, c]) => lab(m, c)));
+  const monthFilters = h('details', { style: { flex: '0 0 auto', padding: '2px 6px', border: '1px solid var(--line)', borderRadius: '6px', background: 'var(--panel, #fff)' } },
+    h('summary', { style: { cursor: 'pointer', fontWeight: 600, fontSize: '13px', padding: '3px 0' } }, 'Ay filtreleri · Aç/Kapat'),
+    h('div', { style: { display: 'flex', flexDirection: 'column', gap: '5px' } }, lab('Tümünü Seç', allCb), monthGrid));
+  body.append(monthFilters);
   const w = Win.open({ title: `Tüm Personellerin Performansı - ${data.year}`, maximized: true, body,
     foot: [h('button', { class: 'btn dark', onclick: () => Print.chart(`Tüm Personellerin Performansı - ${data.year}`, svg(1100, 600)) }, 'Yazdır'),
-      h('span', { style: { flex: 1, display: 'flex', flexWrap: 'wrap', gap: '4px 10px', alignItems: 'center', justifyContent: 'center' } }, lab('Tümünü Seç', allCb), h('b', {}, 'Aylar:'), ...mcbs.map(([m, c]) => lab(m, c))),
       h('button', { class: 'btn', onclick: () => w.close() }, 'Pencereyi Kapat')] });
   draw(); new ResizeObserver(draw).observe(area);
   return w;

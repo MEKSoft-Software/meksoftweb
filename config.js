@@ -5,5 +5,5 @@ window.MEKSOFT_CONFIG = {
   CLIENT_ID: "279339668963-6k0f5m0efr8edns1r1jifh653vdqcdgr.apps.googleusercontent.com",
   EMAIL: "",   // Drive'ın bağlı olduğu Google e-postası (çoklu hesapta doğru hesabı seçtirir)
   FILE_NAME: "kiramen_katibin.db",
-  POLL_SECONDS: 30
+  POLL_SECONDS: 120
 };

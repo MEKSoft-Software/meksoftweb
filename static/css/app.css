@@ -406,3 +406,15 @@ body.mobile .chartbox{min-height:260px;flex:0 0 auto}
 /* Alt sabit çubuklar (durum satırı + sekme çubuğu) içeriğin üzerine binmesin. */
 body.mobile .statusbar{pointer-events:none}
 body.mobile .statusbar button{pointer-events:auto}
+
+
+/* v0.8.35 — Genel Bakış vurguları ve mobil tabloların parmakla yatay kaydırılması. */
+.dashboard-recent-box{border:2px solid #f59e0b}
+.dashboard-reminders-box{border:2px solid #7dd3fc}
+.dashboard-nav-card{cursor:pointer;touch-action:manipulation}
+.dashboard-nav-card:active{transform:translateY(1px)}
+@media(max-width:760px){
+  body.mobile .dt{min-width:0;width:100%;max-width:100%}
+  body.mobile .dt-scroll{overflow-x:auto!important;overflow-y:auto!important;min-width:0!important;width:100%!important;max-width:100%!important;touch-action:pan-x pan-y!important;-webkit-overflow-scrolling:touch!important}
+  body.mobile .dt-scroll>table{max-width:none!important}
+}

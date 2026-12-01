@@ -628,7 +628,7 @@ function resmiTracking(p, rows) {
       const data = [...g.values()].sort((a, b) => b.tl - a.tl || b.usd - a.usd);
       hdr.textContent = `${yr} Yılı Bağış Takibi | Limit: ${fmt(limit).replace(',00', '')} TL | Kişiler TL katkısına göre sıralı (sarı: limitin %90'ı, kırmızı: limit aşıldı)`;
       T = new DataTable({
-        rows: data, rowId: r => r.name, numbering: true, defaultSort: null,
+        rows: data, wide: true, rowId: r => r.name, numbering: true, defaultSort: null,
         rowClass: r => r.tl / limit >= 1 ? 'limit-hit' : r.tl / limit >= 0.9 ? 'limit-near' : '',
         columns: [{ key: 'kind', label: 'İŞLEM', width: 120, get: () => 'Yıllık Toplam' }, { key: 'name', label: 'AD, SOYAD', width: 220 }, { key: 'tl', label: 'TL', type: 'num', align: 'r', width: 130, fmt: r => fmt(r.tl) }, { key: 'usd', label: 'USD', type: 'num', align: 'r', width: 110, fmt: r => fmt(r.usd) }, { key: 'eur', label: 'EURO', type: 'num', align: 'r', width: 110, fmt: r => fmt(r.eur) }],
         totalRow: v => ({ kind: 'GENEL TOPLAM', name: `${v.length} kişi`, tl: fmt(sum(v, r => r.tl)), usd: fmt(sum(v, r => r.usd)), eur: fmt(sum(v, r => r.eur)) }), showTotal: () => true,
@@ -637,7 +637,7 @@ function resmiTracking(p, rows) {
     } else {
       hdr.textContent = 'Seçilen AD, SOYAD ve Geldiği Kaynak Gelir Kayıtları';
       T = new DataTable({
-        rows: base, rowId: r => r.id, numbering: true, theme: 'income', defaultSort: { key: 'date', dir: -1 },
+        rows: base, wide: true, rowId: r => r.id, numbering: true, theme: 'income', defaultSort: { key: 'date', dir: -1 },
         columns: [{ key: 'date', label: 'TARİH', type: 'date', width: 96, get: r => r.date_iso, fmt: r => dd(r.date_iso) }, { key: 'source', label: 'GELDİĞİ KAYNAK', width: 140, get: r => nz(r.source) }, { key: 'type', label: 'TİP', width: 90 }, { key: 'person_name', label: 'AD, SOYAD', width: 190, get: r => nz(r.person_name) }, { key: 'infak_type', label: 'İNFAK TÜRÜ', width: 140 }, { key: 'tl', label: 'TL', type: 'num', align: 'r', width: 120, fmt: r => fmt(r.tl) }, { key: 'usd', label: 'USD', type: 'num', align: 'r', width: 100, fmt: r => fmt(r.usd) }, { key: 'eur', label: 'EURO', type: 'num', align: 'r', width: 100, fmt: r => fmt(r.eur) }],
         totalRow: v => ({ source: 'GENEL TOPLAM', person_name: `${v.length} kayıt`, tl: fmt(sum(v, r => r.tl)), usd: fmt(sum(v, r => r.usd)), eur: fmt(sum(v, r => r.eur)) }), showTotal: () => true,
         onSelect: s => App.setSelection(selSummaryOf(s)), onDblClick: r => openTxDetail('income', r, App.meta.income_fields), onContext: () => roMenu(['Düzenle', 'Sil']),

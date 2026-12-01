@@ -66,7 +66,7 @@ Pages.budget = async host => {
       { kind: 'NET', planned: I.planned_total - E.planned_total, actual: I.actual_total - E.actual_total }];
     rows.forEach(r => { r.remaining = r.planned - r.actual; r.ratio = r.planned ? r.actual / r.planned * 100 : 0; });
     const t = new DataTable({
-      rows, rowId: r => r.kind, stripe: false, hideFoot: true,
+      rows, wide: true, rowId: r => r.kind, stripe: false, hideFoot: true,
       rowClass: r => r.kind === 'GELİR' ? 'inc' : r.kind === 'GİDER' ? 'exp' : (r.actual < 0 ? 'tot-below' : 'tot-above'),
       columns: [{ key: 'kind', label: 'TÜR', width: 120 }, { key: 'planned', label: 'YILLIK BÜTÇE', type: 'num', align: 'r', width: 150, fmt: r => fmt(r.planned) }, { key: 'actual', label: 'GERÇEKLEŞEN', type: 'num', align: 'r', width: 150, fmt: r => fmt(r.actual) }, { key: 'remaining', label: 'KALAN', type: 'num', align: 'r', width: 150, fmt: r => fmt(r.remaining) }, { key: 'ratio', label: 'GERÇEKLEŞME %', type: 'num', align: 'r', width: 130, fmt: r => r.kind === 'NET' ? '' : pctTxt(r.ratio) }],
       onDblClick: () => openChartWindow('Genel Bütçe', fn),

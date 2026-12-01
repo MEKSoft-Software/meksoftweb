@@ -68,14 +68,14 @@ Pages.expense = host => txPage(host, 'expense');
 Pages.dashboard = async host => {
   host.append(titlebar('Genel Bakış', 'Gelir, gider ve bekleyen hatırlatmalar'));
   const d = await App.api('/api/dashboard');
-  const mk = (title, color, gl, lines) => h('div', { class: 'card' }, h('div', { class: 'bar', style: { background: color } }), h('div', { class: 'in' }, h('div', { class: 'ch' }, h('span', { class: 'gl', style: { background: color + '22', color } }, gl), title), h('div', { class: 'val', style: { color } }, lines.join('\n'))));
+  const mk = (title, color, gl, lines, pageId) => h('div', { class: 'card dashboard-nav-card', title: 'İlgili bölüme gitmek için çift tıklayın', ondblclick: () => go(pageId) }, h('div', { class: 'bar', style: { background: color } }), h('div', { class: 'in' }, h('div', { class: 'ch' }, h('span', { class: 'gl', style: { background: color + '22', color } }, gl), title), h('div', { class: 'val', style: { color } }, lines.join('\n'))));
   const L = (o, f) => [`TL    : ${fmt(f(o.TL))}`, `USD   : ${fmt(f(o.USD))}`, `EURO  : ${fmt(f(o.EURO))}`];
   const T = d.totals, P = d.pending.totals;
   host.append(h('div', { class: 'cards' },
-    mk('TOPLAM GELİR', '#15803d', '+', L(T, x => x.income)),
-    mk('TOPLAM GİDER', '#be123c', '−', L(T, x => x.expense)),
-    mk('NET DURUM', '#2563eb', '=', L(T, x => x.net)),
-    mk('BEKLEYEN HATIRLATMALAR', '#ea580c', '!', [`Adet : ${d.pending.count}`, `TL   : ${fmt(P.TL)}`, `USD  : ${fmt(P.USD)} / EURO: ${fmt(P.EURO)}`])));
+    mk('TOPLAM GELİR', '#15803d', '+', L(T, x => x.income), 'income'),
+    mk('TOPLAM GİDER', '#be123c', '−', L(T, x => x.expense), 'expense'),
+    mk('NET NAKİT HAREKET', '#2563eb', '=', L(T, x => x.net), 'cash'),
+    mk('BEKLEYEN HATIRLATMALAR', '#ea580c', '!', [`Adet : ${d.pending.count}`, `TL   : ${fmt(P.TL)}`, `USD  : ${fmt(P.USD)} / EURO: ${fmt(P.EURO)}`], 'reminders')));
   const split = h('div', { class: 'split' });
   const rt = new DataTable({
     rows: d.recent, rowId: r => r.kind + (r.id ?? '') + r.__i, hideFoot: false,
@@ -101,7 +101,7 @@ Pages.dashboard = async host => {
     onDblClick: r => openReminder(r), onContext: () => roMenu(['Düzenle', 'Tamamlandı Yap', 'Sil']),
   });
   rem.host.classList.add('dashboard-reminders');
-  split.append(h('div', { class: 'box' }, h('h3', {}, 'Son Hareketler'), rt.host), h('div', { class: 'box' }, h('h3', {}, 'Yaklaşan Hatırlatmalar'), rem.host));
+  split.append(h('div', { class: 'box dashboard-recent-box' }, h('h3', {}, 'Son Hareketler'), rt.host), h('div', { class: 'box dashboard-reminders-box' }, h('h3', {}, 'Yaklaşan Hatırlatmalar'), rem.host));
   host.append(split);
 };
 

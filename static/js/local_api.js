@@ -407,7 +407,7 @@ const LocalApi = (() => {
       rows.push({ id: e.id, department: e.department || '', name: e.full_name || '',
         months: mm.map((v, i) => (i < empCutoff ? personnelHours(v) : '')), month_minutes: mm.map((v, i) => (i < empCutoff ? v : 0)),
         worked: personnelHours(total), required: personnelHours(required), difference: (diff < 0 ? '-' : '+') + personnelHours(Math.abs(diff)), diff_minutes: diff,
-        flags, start_month: startMonth, end_month: endMonth });
+        flags, start_month: startMonth, end_month: endMonth, hire_date: e.hire_date || '' });
     }
     const last = new Date(Date.UTC(year + (selMonth === 12 ? 1 : 0), selMonth % 12, 1) - 86400000);
     const reportDate = `${pad(last.getUTCDate())}.${pad(last.getUTCMonth() + 1)}.${pad(last.getUTCFullYear(), 4)}`;

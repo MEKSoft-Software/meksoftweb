@@ -106,25 +106,98 @@ const Ch = {
   twoLine(x, yc, name, sub, anchor = 'end') {
     return `<text text-anchor="${anchor}" font-size="12" fill="#334155"><tspan x="${x}" y="${yc - 2}">${esc(Ch.trunc(name, 26))}</tspan><tspan x="${x}" dy="14" fill="#64748b">(${esc(Ch.trunc(sub || '-', 24))})</tspan></text>`;
   },
-  /** yatay çubuk (kişi başına ayrı renk) + kesikli sınır çizgisi. items [{name,sub,value}] */
-  perfBars(items, { w = 900, h: hh = 400, limit = 0, limitText = '' } = {}) {
+  /**
+   * Masaüstü uygulamasındaki yıllık personel performans yerleşimi:
+   * kişisel hedef arka plan çubuğu, gerçekleşen renkli çubuk ve sağdaki bilgi sütunları.
+   * items: [{name, sub, value, target}]
+   */
+  perfBars(items, { w = 1400, h: hh = 700 } = {}) {
     if (!items.length) return Ch.empty(w, hh, 'Seçilen aylarda çalışma dönemi bulunan personel yok.');
-    const top = 44, bot = 50, left = Math.min(260, Math.max(150, w * 0.2)), right = 70, rowH = 38;
-    const H = Math.max(hh, top + items.length * rowH + bot), pw = w - left - right, ph = items.length * rowH;
-    const max = Ch.niceMax(Math.max(limit, ...items.map(i => i.value), 1) * 1.05), X = v => left + pw * v / max;
-    let s = `<svg width="${w}" height="${H}" viewBox="0 0 ${w} ${H}" font-family="Segoe UI,Arial" font-size="12">${Ch.titleEl(w, 'Personel Bazında Çalışma Süresi (Saat)')}`;
-    for (let i = 0; i <= 5; i++) { const x = X(max * i / 5); s += `<line x1="${x}" x2="${x}" y1="${top}" y2="${top + ph}" stroke="#e2e8f0"/><text x="${x}" y="${top + ph + 16}" text-anchor="middle" fill="#64748b">${Math.round(max * i / 5).toLocaleString('tr-TR')}</text>`; }
-    s += `<text x="${left + pw / 2}" y="${top + ph + 36}" text-anchor="middle" fill="#334155">Çalışılan toplam saat</text>`;
-    items.forEach((it, i) => {
-      const y = top + i * rowH, bw = Math.max(1, X(it.value) - left), c = Ch.perfPal[i % Ch.perfPal.length];
-      s += `<g><title>${esc(it.name)} (${esc(it.sub || '-')}): ${it.value.toLocaleString('tr-TR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} saat</title>${Ch.twoLine(left - 8, y + rowH / 2 + 2, it.name, it.sub)}<rect x="${left}" y="${y + 4}" width="${bw}" height="${rowH - 8}" fill="${c}" stroke="#fff" stroke-width="0.7"/><text x="${left + bw + 5}" y="${y + rowH / 2 + 4}" font-size="11" fill="#0f172a">${it.value.toLocaleString('tr-TR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}</text></g>`;
+
+    const top = 76, bottom = 58;
+    const rowH = Math.max(42, Math.min(78, (hh - top - bottom) / items.length));
+    const H = Math.max(hh, top + items.length * rowH + bottom);
+    const labelW = Math.min(145, Math.max(110, w * 0.08));
+    const infoLeft = Math.round(w * 0.645);
+    const plotLeft = labelW;
+    const plotRight = infoLeft - 26;
+    const plotW = Math.max(150, plotRight - plotLeft);
+    const infoRight = w - 12;
+    const infoW = Math.max(240, infoRight - infoLeft);
+
+    const maxValue = Math.max(1, ...items.flatMap(it => [Number(it.value) || 0, Number(it.target) || 0]));
+    const rawStep = maxValue / 6;
+    const power = Math.pow(10, Math.floor(Math.log10(rawStep || 1)));
+    const normalizedStep = rawStep / power;
+    const stepFactor = [1, 2, 2.5, 5, 10].find(v => normalizedStep <= v) || 10;
+    const step = stepFactor * power;
+    // Çubuğun sonunda pay bırakılır; eksende 0, 500, 1.000 ... gibi temiz aralıklar korunur.
+    const axisMax = Math.max(step, maxValue * 1.06);
+    const X = v => plotLeft + plotW * Math.max(0, Number(v) || 0) / axisMax;
+    const centers = [0.11, 0.37, 0.64, 0.89].map(p => infoLeft + infoW * p);
+    const fontMain = w < 1150 ? 10 : 11;
+    const fontInfo = w < 1150 ? 9.5 : 11;
+    const fmtHours = v => Number(v || 0).toLocaleString('tr-TR', {
+      minimumFractionDigits: Math.abs(Number(v || 0) % 1) > 0.0001 ? 1 : 0,
+      maximumFractionDigits: 1,
     });
-    if (limit > 0) {
-      const lx = X(limit);
-      s += `<line x1="${lx}" x2="${lx}" y1="${top}" y2="${top + ph}" stroke="#8b1e2d" stroke-width="2" stroke-dasharray="7 5"/>`;
-      const bx = w - right - 250, by = top + ph - 30;
-      s += `<rect x="${bx}" y="${by}" width="240" height="24" rx="3" fill="#fff" stroke="#cbd5e1"/><line x1="${bx + 8}" x2="${bx + 36}" y1="${by + 12}" y2="${by + 12}" stroke="#8b1e2d" stroke-width="2" stroke-dasharray="7 5"/><text x="${bx + 42}" y="${by + 16}" font-size="11" fill="#334155">${esc(limitText)}</text>`;
+    const personPalette = [
+      '#3977A8', '#E08A3E', '#3F967A', '#8B6BB1', '#C85C68',
+      '#6D91B5', '#B18A35', '#4D9AA5', '#A66F52', '#6576B8',
+      '#7D9B45', '#B36F9C', '#5685A0', '#D07850', '#6D9B88',
+      '#927EAE', '#A65F5F', '#7896A8', '#A18A55', '#6D8C70',
+    ];
+    const plotBottom = top + items.length * rowH;
+    const plotTitleX = (plotLeft + plotRight) / 2;
+    let s = `<svg width="${w}" height="${H}" viewBox="0 0 ${w} ${H}" font-family="Segoe UI,Arial" font-size="12">`;
+    s += `<rect x="0" y="0" width="${w}" height="${H}" fill="#f4f6fa"/>`;
+    s += `<text x="${plotTitleX}" y="31" text-anchor="middle" font-size="15" font-weight="700" fill="#243b53">YILLIK HEDEFE GÖRE ÇALIŞMA DURUMU</text>`;
+
+    // Saat ekseni sadece kişi bazındaki gerçekleşen ve hedef değerlerine göre belirlenir.
+    for (let value = 0; value <= axisMax; value += step) {
+      const x = X(value);
+      s += `<line x1="${x}" x2="${x}" y1="${top}" y2="${plotBottom}" stroke="#d7e0eb" stroke-dasharray="2 2"/>`;
+      s += `<text x="${x}" y="${plotBottom + 18}" text-anchor="middle" fill="#64748b" font-size="11">${Math.round(value).toLocaleString('tr-TR')}</text>`;
     }
+    s += `<text x="${(plotLeft + plotRight) / 2}" y="${H - 12}" text-anchor="middle" fill="#526273" font-size="12">Toplam gerçekleşen çalışma süresi (saat)</text>`;
+
+    const headers = ['HEDEF SAAT', 'GERÇEKLEŞEN', 'EKSİK / FAZLA', 'TAMAMLANMA'];
+    headers.forEach((label, i) => {
+      s += `<text x="${centers[i]}" y="${top - 17}" text-anchor="middle" fill="#17365d" font-size="${fontInfo}" font-weight="700">${label}</text>`;
+    });
+
+    items.forEach((it, i) => {
+      const y = top + i * rowH + rowH / 2;
+      const actual = Math.max(0, Number(it.value) || 0);
+      const target = Math.max(0, Number(it.target) || 0);
+      const difference = actual - target;
+      const rate = target > 0 ? actual / target * 100 : 0;
+      const color = personPalette[i % personPalette.length];
+      const trackH = Math.min(32, rowH * 0.58);
+      const barH = Math.min(22, rowH * 0.38);
+      const trackY = y - trackH / 2;
+      const barY = y - barH / 2;
+      const targetX = X(target);
+      const targetW = Math.max(0, targetX - plotLeft);
+      const actualW = Math.max(0, X(actual) - plotLeft);
+      const nameChars = Math.max(17, Math.floor((labelW - 18) / 7));
+
+      s += `<text x="${plotLeft - 9}" y="${y - 2}" text-anchor="end" fill="#263746" font-size="${fontMain}">${esc(Ch.trunc(it.name, nameChars))}</text>`;
+      s += `<text x="${plotLeft - 9}" y="${y + 13}" text-anchor="end" fill="#64748b" font-size="${Math.max(9, fontMain - 1)}">(${esc(Ch.trunc(it.sub || '-', nameChars))})</text>`;
+
+      s += `<g><title>${esc(it.name)} (${esc(it.sub || '-')}) — Hedef: ${fmtHours(target)} saat; Gerçekleşen: ${fmtHours(actual)} saat; Fark: ${fmtHours(difference)} saat; Tamamlanma: %${rate.toLocaleString('tr-TR', { maximumFractionDigits: 1 })}</title>`;
+      s += `<rect x="${plotLeft}" y="${trackY}" width="${targetW}" height="${trackH}" fill="#e8eef4" stroke="#d8e2eb" stroke-width="0.7"/>`;
+      s += `<rect x="${plotLeft}" y="${barY}" width="${actualW}" height="${barH}" fill="${color}"/>`;
+      s += `<line x1="${targetX}" x2="${targetX}" y1="${y - trackH / 2 - 4}" y2="${y + trackH / 2 + 4}" stroke="#e49b46" stroke-width="2.6"/>`;
+      s += `</g>`;
+
+      s += `<text x="${centers[0]}" y="${y + 4}" text-anchor="middle" fill="#40536b" font-size="${fontInfo}">${fmtHours(target)} saat</text>`;
+      s += `<text x="${centers[1]}" y="${y + 4}" text-anchor="middle" fill="#40536b" font-size="${fontInfo}">${fmtHours(actual)} saat</text>`;
+      const diffColor = difference < 0 ? '#dc2626' : difference > 0 ? '#15803d' : '#40536b';
+      s += `<text x="${centers[2]}" y="${y + 4}" text-anchor="middle" fill="${diffColor}" font-size="${fontInfo}">${fmtHours(difference)} saat</text>`;
+      const rateColor = rate >= 100 ? '#15803d' : '#dc2626';
+      s += `<text x="${centers[3]}" y="${y + 4}" text-anchor="middle" fill="${rateColor}" font-size="${fontInfo}" font-weight="700">%${Math.round(rate)}</text>`;
+    });
     return s + '</svg>';
   },
   /** aylar X ekseninde, her personel kendi şeridinde çizgi. items [{name,sub,values[12],idx[]}], sel = seçili ay indeksleri */

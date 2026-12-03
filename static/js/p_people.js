@@ -5,6 +5,25 @@ const hm = min => { const m = Math.round(Math.abs(min)); return (min < 0 ? '-' :
 function monthNow() { const t = parseIso(App.meta.today); return `${t.y}-${String(t.m).padStart(2, '0')}`; }
 function ymToDot(v) { const [y, m] = v.split('-'); return `${m}.${y}`; }
 
+// 30 günlük sabit ay hesabı: işe giriş günü de hedef hesabına dahildir.
+// Örnek: 225 saat hedef ve ayın 1'inde işe giriş -> 225 * 30 / 30 = 225 saat.
+function personnelHireStartMonth(hireDate, year) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(hireDate || '').slice(0, 10));
+  if (!m) return 1;
+  const hireYear = Number(m[1]), hireMonth = Number(m[2]);
+  if (hireYear > Number(year)) return 13;
+  return hireYear === Number(year) ? hireMonth : 1;
+}
+function personnelMonthlyTargetHours(monthlyTarget, hireDate, year, month) {
+  const baseMinutes = Number(monthlyTarget || 225) * 60;
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(hireDate || '').slice(0, 10));
+  if (!m || Number(m[1]) !== Number(year) || Number(m[2]) !== Number(month)) return baseMinutes / 60;
+  const hireDay = Number(m[3]);
+  // İşe giriş günü dahil: ayın 1'i için 30 gün, ayın 10'u için 21 gün.
+  const eligibleDays = Math.max(0, 30 - Math.min(hireDay, 30) + 1);
+  return Math.round(baseMinutes * eligibleDays / 30) / 60;
+}
+
 function attendanceCols() {
   return [
     { key: 'date', label: 'TARİH', type: 'date', width: 96, get: r => r.date, fmt: r => dd(r.date) },
@@ -72,24 +91,50 @@ async function openLeaveDetail(empId, name) {
 }
 
 /** Masaüstündeki "Tüm Personellerin Performansı" penceresi: çubuk <-> çizgi (çift tık), ay filtreleri, sınır çizgisi, yazdır */
+/** Masaüstündeki "Tüm Personellerin Performansı" penceresinin web karşılığı. */
 function openGeneralPerformanceChart(data) {
   if (!data.rows.length) { toast('Grafik oluşturmak için personel kaydı bulunamadı.'); return; }
   const st = { mode: 'bar', months: new Array(12).fill(true) };
-  const area = h('div', { style: { flex: 1, minHeight: 0, overflow: 'auto', background: '#fff', border: '1px solid var(--line)', borderRadius: '6px', cursor: 'pointer', userSelect: 'none' }, title: 'Çubuk / çizgi görünümü için çift tıklayın' });
-  const body = h('div', { style: { display: 'flex', flexDirection: 'column', gap: '6px', flex: 1, minHeight: 0 } },
-    h('div', { style: { textAlign: 'center' } }, h('div', { style: { fontSize: '18px', fontWeight: 700 } }, `TÜM PERSONELLERİN ÇALIŞMA PERFORMANSI - ${data.year}`),
-      h('div', { class: 'muted' }, `Birim/personel bazında çalışma süresi • Tamamlanan ay: ${data.cutoff_month}`)), area);
+  const area = h('div', { style: { flex: 1, minHeight: 0, overflow: 'auto', background: '#f4f6fa', border: 'none', borderRadius: '0', cursor: 'pointer', userSelect: 'none' }, title: 'Çubuk / çizgi görünümü için çift tıklayın' });
+  const summary = h('div', { style: { textAlign: 'center', fontWeight: 700, fontSize: '13px', color: '#315a70', padding: '4px' } }, 'Seçili ayların personel bazında toplamı hesaplanıyor…');
+  const body = h('div', { style: { display: 'flex', flexDirection: 'column', gap: '5px', flex: 1, minHeight: 0, background: '#f4f6fa' } },
+    h('div', { style: { textAlign: 'center', padding: '2px 0' } },
+      h('div', { style: { fontSize: '21px', fontWeight: 700, color: '#172b45' } }, `TÜM PERSONELLERİN ÇALIŞMA PERFORMANSI - ${data.year}`),
+      h('div', { class: 'muted' }, `Birim/personel bazında çalışma süresi • Tamamlanan ay: ${data.cutoff_month} • Hedefler işe giriş tarihine göre kişiselleştirilir`)),
+    summary, area);
+  const fmtHours = v => Number(v || 0).toLocaleString('tr-TR', { maximumFractionDigits: 1 });
   const svg = (W, H) => {
-    const sel = st.months.map((on, i) => on && i < data.cutoff_month ? i : -1).filter(i => i >= 0);
-    const vis = data.rows.map(r => ({ r, idx: sel.filter(i => r.start_month <= i + 1 && i + 1 <= r.end_month) })).filter(x => x.idx.length);
-    if (!sel.length || !vis.length) return Ch.empty(W, H, 'Seçilen aylarda çalışma dönemi bulunan personel yok.');
-    if (st.mode === 'bar') {
-      const limit = data.target_hours * sel.length;
-      return Ch.perfBars(vis.map(x => ({ name: x.r.name, sub: x.r.department, value: sum(x.idx, i => x.r.month_minutes[i]) / 60 })), { w: W, h: H, limit, limitText: `Geçilmesi gereken sınır: ${Math.round(limit)} saat` });
+    const selected = st.months.map((on, i) => on && i < data.cutoff_month ? i : -1).filter(i => i >= 0);
+    const visible = data.rows.map(r => {
+      const idx = selected.filter(i => Number(r.start_month || 1) <= i + 1 && i + 1 <= Number(r.end_month || 0));
+      if (!idx.length) return null;
+      const values = (r.month_minutes || []).map(m => Number(m || 0) / 60);
+      const actual = idx.reduce((total, i) => total + values[i], 0);
+      const target = idx.reduce((total, i) => total + personnelMonthlyTargetHours(data.target_hours, r.hire_date, data.year, i + 1), 0);
+      return { r, idx, values, actual, target };
+    }).filter(Boolean);
+
+    if (!selected.length || !visible.length) {
+      summary.textContent = 'Seçili aylarda çalışma dönemi bulunan personel yok.';
+      return Ch.empty(W, H, 'Seçilen aylarda çalışma dönemi bulunan personel yok.');
     }
-    return Ch.perfLanes(vis.map(x => ({ name: x.r.name, sub: x.r.department, values: x.r.month_minutes.map(m => m / 60), idx: x.idx })), sel, MONTHS, { w: W, h: H });
+
+    const actualTotal = visible.reduce((total, item) => total + item.actual, 0);
+    const targetTotal = visible.reduce((total, item) => total + item.target, 0);
+    const completion = targetTotal > 0 ? actualTotal / targetTotal * 100 : 0;
+    summary.textContent = `GERÇEKLEŞEN ${fmtHours(actualTotal)} saat  •  KİŞİSEL HEDEF ${fmtHours(targetTotal)} saat  •  GENEL TAMAMLANMA %${completion.toLocaleString('tr-TR', { maximumFractionDigits: 1 })}`;
+
+    if (st.mode === 'bar') {
+      // Her personelin hedefi kendi satırında ölçeklenir; toplam hedef x eksenini büyütmez.
+      return Ch.perfBars(visible.map(item => ({
+        name: item.r.name, sub: item.r.department, value: item.actual, target: item.target,
+      })), { w: W, h: H });
+    }
+    return Ch.perfLanes(visible.map(item => ({
+      name: item.r.name, sub: item.r.department, values: item.values, idx: item.idx,
+    })), selected, MONTHS, { w: W, h: H });
   };
-  const draw = () => { area.innerHTML = svg(Math.max(700, area.clientWidth - 4), Math.max(300, area.clientHeight - 4)); };
+  const draw = () => { area.innerHTML = svg(Math.max(1000, area.clientWidth - 4), Math.max(300, area.clientHeight - 4)); };
   area.addEventListener('dblclick', () => { st.mode = st.mode === 'bar' ? 'line' : 'bar'; draw(); });
   const allCb = h('input', { type: 'checkbox', checked: true });
   const mcbs = MONTHS.map((m, i) => { const c = h('input', { type: 'checkbox', checked: true }); c.onchange = () => { st.months[i] = c.checked; allCb.checked = st.months.every(Boolean); draw(); }; return [m, c]; });
@@ -101,7 +146,7 @@ function openGeneralPerformanceChart(data) {
     h('div', { style: { display: 'flex', flexDirection: 'column', gap: '5px' } }, lab('Tümünü Seç', allCb), monthGrid));
   body.append(monthFilters);
   const w = Win.open({ title: `Tüm Personellerin Performansı - ${data.year}`, maximized: true, body,
-    foot: [h('button', { class: 'btn dark', onclick: () => Print.chart(`Tüm Personellerin Performansı - ${data.year}`, svg(1100, 600)) }, 'Yazdır'),
+    foot: [h('button', { class: 'btn dark', onclick: () => Print.chart(`Tüm Personellerin Performansı - ${data.year}`, svg(1500, 760)) }, 'Yazdır'),
       h('button', { class: 'btn', onclick: () => w.close() }, 'Pencereyi Kapat')] });
   draw(); new ResizeObserver(draw).observe(area);
   return w;
@@ -150,14 +195,29 @@ Pages.personnel = async host => {
         onSelect: rows => App.setSelection(App.selText(rows.length, 0, 0, 0)),
         onDblClick: r => singleChart(r), onContext: (rows, e, r) => [{ label: 'Personel grafiği (çift tık)', onClick: () => singleChart(r) }, { label: 'Genel Performans Grafiği', onClick: generalChart }],
       });
-      const singleChart = r => openChartWindow(`${r.name} - Aylık Çalışma (saat)`, (w, hh, mode) => {
-        const hrs = r.month_minutes.map(x => Math.round(x / 6) / 10);
-        if (mode === 'line') {
-          const n = Math.max(1, data.cutoff_month);
-          return Ch.line(MONTHS.slice(0, n), [{ name: 'Çalışılan saat', color: '#2878b5', values: hrs.slice(0, n) }, { name: 'Aylık hedef', color: '#f59e0b', values: MON3.slice(0, n).map(() => data.target_hours) }], { w, h: hh, title: `${r.name} - ${data.year}`, valueLabels: [0] });
-        }
-        return Ch.cols(MON3, [{ name: 'Çalışılan saat', color: '#2563eb', values: hrs }, { name: 'Aylık hedef', color: '#f59e0b', values: MON3.map(() => data.target_hours) }], { w, h: hh, title: `${r.name} - ${data.year}` });
-      }, null, { modes: ['bar', 'line'] });
+      const singleChart = r => {
+        // Masaüstündeki _personnel_show_performance_chart() ile aynı başlangıç ayı:
+        // yıl içindeki işe giriş ayından önceki aylar grafikte yer almaz.
+        const hireStartMonth = personnelHireStartMonth(r.hire_date, data.year);
+        const monthIndexes = [];
+        for (let i = Math.max(0, hireStartMonth - 1); i < Math.max(0, Number(data.cutoff_month || 0)); i++) monthIndexes.push(i);
+        const labels = monthIndexes.map(i => MONTHS[i]);
+        const actualHours = monthIndexes.map(i => Number(r.month_minutes && r.month_minutes[i] || 0) / 60);
+        const targetHours = monthIndexes.map(i => personnelMonthlyTargetHours(data.target_hours, r.hire_date, data.year, i + 1));
+        return openChartWindow(`${r.name} - Aylık Çalışma (saat)`, (w, hh, mode) => {
+          if (!labels.length) return Ch.empty(w, hh, 'Bu personel için gösterilecek tamamlanmış çalışma ayı bulunmuyor.');
+          if (mode === 'line') {
+            return Ch.line(labels, [
+              { name: 'Gerçekleşen çalışma saati', color: '#2878b5', values: actualHours },
+              { name: 'Aylık hedef', color: '#f28c28', values: targetHours },
+            ], { w, h: hh, title: `${r.name} - ${data.year}`, valueLabels: [0] });
+          }
+          return Ch.cols(labels, [
+            { name: 'Gerçekleşen çalışma saati', color: '#2563eb', values: actualHours },
+            { name: 'Aylık hedef', color: '#f59e0b', values: targetHours },
+          ], { w, h: hh, title: `${r.name} - ${data.year}` });
+        }, null, { modes: ['bar', 'line'] });
+      };
       const generalChart = () => data && openGeneralPerformanceChart(data);
       const load = async () => { try { data = await App.api(`/api/personnel/performance?period=${per.value}&target=${tg.value}`); t.setRows(data.rows); info.textContent = `Rapor tarihi: ${data.report_date} · Dönem sonu: ${MONTHS[data.cutoff_month - 1] || ''} · Hedef: ${data.target_hours} saat/ay`; } catch (e) { toast(e.message); } };
       const info = h('span', { class: 'muted' });

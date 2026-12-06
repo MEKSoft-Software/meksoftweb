@@ -21,25 +21,121 @@ Pages.maintenance = async host => {
       group('Veri Aktarma', [btn('Excel Gelir-Gider Verilerini İçe Aktar'), btn('Excel Gelir-Gider Verilerini Dışa Aktar')]),
       group('Veri Yedekleme', [btn('Veri Tabanı Yedekle (.db indir)', { onclick: backup }), btn('Yedekten Geri Yükle')]),
       group("Web'e Gönder (Google Drive)", [btn("Web'e Gönder"), btn('Drive Klasörünü Seç / Değiştir')]),
+      ...(Auth.enabled() ? [group('Kullanıcı / Güvenlik', [
+        h('div', { class: 'note', style: { margin: 0 } }, 'Aktif Kullanıcı: ', h('b', { style: { color: '#ff8c00' } }, (Auth.user && Auth.user.name) || '-')),
+        btn('Parolamı Değiştir'), btn('Kullanıcı Yönetimi', { onclick: openUserManagement }), btn('Oturumu Kilitle', { onclick: () => Auth.lock() })])] : []),
       group('Veri Silme', [btn('Verileri Sil', { danger: true })]),
       group('Tema Ayarları', [h('div', { class: 'note' }, 'Renkler, yazı tipi ve hazır temalar masaüstü programında ayarlanır.'), btn('Uygula ve Kaydet'), btn('Varsayılan Temaya Dön')])));
 };
 
+/** Masaüstü "Kullanıcı Yönetimi" penceresinin salt okunur karşılığı (yönetici yetkisi gerekir). */
+function openUserManagement() {
+  if (!Auth.isAdmin()) { toast('Bu işlem için yönetici yetkisi gerekir.'); return; }
+  const created = v => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(v || '')); return m ? `${m[3]}.${m[2]}.${m[1]}` : '-'; };
+  const rows = Auth.users().map(u => ({ key: u.key, name: u.name, role: u.role === 'admin' ? 'Yönetici' : 'Kullanıcı', created: created(u.created) }));
+  const t = new DataTable({
+    rows, rowId: r => r.key, defaultSort: { key: 'name', dir: 1 }, showTotal: () => false,
+    columns: [{ key: 'name', label: 'KULLANICI ADI', width: 240 }, { key: 'role', label: 'YETKİ', width: 120, align: 'c' }, { key: 'created', label: 'OLUŞTURMA TARİHİ', width: 160, align: 'c' }],
+  });
+  const info = Auth.fileInfo();
+  const ro = (label, color) => h('button', { class: 'btn ucolor', disabled: true, style: { background: color }, title: 'Web sürümü salt okunurdur; bu işlem masaüstü programında yapılır.' }, label);
+  const body = h('div', { style: { display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, gap: '8px' } },
+    h('div', { class: 'note', style: { margin: 0 } }, `Kullanıcı dosyası: ${info ? info.file : '-'}${info ? ' · Son okuma: ' + fmtStamp(info.loaded) : ''}`), t.host,
+    h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(3,1fr)', gap: '8px' } }, ro('Kullanıcı Ekle', '#15803d'), ro('Parolayı Sıfırla', '#ea580c'), ro('Sil', '#dc2626')),
+    h('div', { style: { display: 'grid' } }, ro('Yeni Kurtarma Kodu', '#2c8d50')));
+  let w; w = Win.open({ title: 'Kullanıcı Yönetimi', width: 680, height: 470, body, foot: [h('span', { class: 'mid muted' }, 'Ekleme, silme ve parola işlemleri masaüstünde yapılır.'), h('button', { class: 'btn', onclick: () => w.close() }, 'Kapat')] });
+}
+
+/** Hakkında başlık bandındaki kod parçacığı animasyonu (masaüstü _animate_about_code karşılığı).
+ *  Python / SQL / Java kod parçaları bandın ortasından sağa, sola ve çaprazlara fırlar; yalnızca Hakkında sayfası açıkken çalışır. */
+function startAboutFx(hero, canvas) {
+  const ctx = canvas.getContext('2d'); if (!ctx) return () => { };
+  const COLORS = ['#86efac', '#7dd3fc', '#c4b5fd', '#fcd34d', '#a5f3fc'];
+  const SAMPLES = ['import sqlite3', 'SELECT * FROM ledger', 'class ERPManager', 'def analyze()', 'JOIN accounts', 'public class MEKSoft', 'for row in cursor', 'UPDATE ledger', "print('OLAP')", 'CREATE INDEX', 'db.commit()', 'INSERT INTO db'];
+  const rnd = (a, b) => a + Math.random() * (b - a), pick = a => a[Math.floor(Math.random() * a.length)];
+  const hex = c => { const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(c.trim()); return m ? [parseInt(m[1], 16), parseInt(m[2], 16), parseInt(m[3], 16)] : [15, 23, 42]; };
+  const blend = (a, b, t) => { const A = hex(a), B = hex(b); return `rgb(${A.map((v, i) => Math.round(v + (B[i] - v) * t)).join(',')})`; };
+  const heroColor = getComputedStyle(document.documentElement).getPropertyValue('--sb').trim() || '#0f172a';
+  const TICK = 45;                                      // masaüstündeki 45 ms'lik adım
+  let W = 0, H = 0, particles = [], tick = 0, acc = 0, last = 0, raf = 0, alive = true;
+  const resize = () => {
+    const r = hero.getBoundingClientRect(), dpr = Math.min(2, window.devicePixelRatio || 1);
+    W = r.width; H = r.height; canvas.width = Math.max(1, Math.round(W * dpr)); canvas.height = Math.max(1, Math.round(H * dpr)); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); particles = [];
+  };
+  const bounds = () => ({ xMin: W * 0.23, yMin: 16, xMax: W - Math.max(96, W * 0.085), yMax: H - 20, launchY: H * 0.52, launchX: W * 0.63 });
+  function spawn(b) {
+    const color = pick(COLORS), pickDir = Math.random();
+    const vx = pickDir < 0.34 ? -rnd(5.8, 8.8) : pickDir < 0.49 ? rnd(-1.2, 1.8) : rnd(6.2, 10.4), vy = rnd(-7.2, 7.2);
+    const angle = Math.max(-34, Math.min(34, Math.atan2(vy, Math.max(0.8, Math.abs(vx))) * 180 / Math.PI));
+    particles.push({ x: b.launchX + rnd(-135, 102), y: b.launchY + rnd(-55, 55), vx, vy, age: 0, life: Math.floor(rnd(54, 87)), text: pick(SAMPLES), color, trail: blend(heroColor, color, 0.48), angle, size: pick([8, 9, 10]) + 1.5 });
+  }
+  function step() {
+    const b = bounds(); if (b.xMax - b.xMin < 115 || b.yMax - b.yMin < 55) return;
+    tick++; if (tick % 3 === 1 && particles.length < 18) spawn(b);
+    particles = particles.filter(p => { p.age++; p.x += p.vx; p.y += p.vy; return !(p.age >= p.life || p.x < b.xMin || p.x > b.xMax || p.y < b.yMin || p.y > b.yMax); });
+  }
+  function draw(alpha) {
+    ctx.clearRect(0, 0, W, H);
+    for (const p of particles) {
+      const x = p.x + p.vx * alpha, y = p.y + p.vy * alpha;
+      ctx.strokeStyle = p.trail; ctx.lineWidth = 1.2; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(x - p.vx * 3.5, y - p.vy * 3.5); ctx.lineTo(x - p.vx * 0.8, y - p.vy * 0.8); ctx.stroke();
+      ctx.fillStyle = p.color; ctx.beginPath(); ctx.arc(x, y, 2.2, 0, Math.PI * 2); ctx.fill();
+      ctx.save(); ctx.translate(x, y); ctx.rotate(-p.angle * Math.PI / 180);   // Tk "angle": saat yönünün tersi
+      ctx.font = `700 ${p.size}px Consolas, "Cascadia Mono", Menlo, "DejaVu Sans Mono", monospace`; ctx.textBaseline = 'middle'; ctx.textAlign = 'left'; ctx.fillText(p.text, 0, 0); ctx.restore();
+    }
+  }
+  function frame(ts) {
+    if (!alive) return;
+    if (!hero.isConnected) { stop(); return; }
+    if (!last) last = ts; acc += Math.min(200, ts - last); last = ts;
+    while (acc >= TICK) { step(); acc -= TICK; }
+    draw(acc / TICK); raf = requestAnimationFrame(frame);
+  }
+  const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(() => resize()) : null;
+  const onVis = () => { last = 0; };
+  function stop() { alive = false; cancelAnimationFrame(raf); ro && ro.disconnect(); document.removeEventListener('visibilitychange', onVis); particles = []; }
+  resize(); ro && ro.observe(hero); document.addEventListener('visibilitychange', onVis); raf = requestAnimationFrame(frame);
+  return stop;
+}
+
 Pages.about = host => {
-  host.append(titlebar('Hakkında'), h('div', { class: 'box', style: { maxWidth: '680px', lineHeight: 1.8 } },
-    h('h2', { id: 'about-brand-title', class: 'about-brand-title', style: { display: 'block', visibility: 'visible', opacity: '1', margin: '0 0 10px', fontSize: '16px', lineHeight: '1.3', fontWeight: '800', color: '#172554' } }, 'MEKSoft® Web Entegrasyon'), h('div', {}, 'Kurumsal Kaynak Yönetimi · Karar Destek Sistemleri'), h('div', {}, 'OLAP · OLTP · SQL · ERP'),
-    h('p', { style: { margin: '10px 0 6px' } }, 'Bu program, Yönetim Bilişim Sistemleri uzmanı Mehmet Engin KARATAŞ tarafından, OLAP, OLTP disiplinli ve SQL Lite sorgulama dili tasarımlı olarak Python programlama dilinde yazılmıştır.'),
-    h('p', { style: { margin: '0 0 10px' } }, 'Yapı kurgusunda Google Cloud, Google Drive tabanında sunucusuz olarak başka bir bilgisayar, tablet ya da cep telefonundan ana programa online ya da offline bağlanmanızı, gözlem yapmanızı sağlayan mimari alt yapıda tasarlanmıştır. Böylece karar verici mekanizma gerçek zamanlı olarak verileri görebilmekte karar stratejilerini geliştirebilmektedir.'),
-    h('p', { style: { margin: '0 0 10px' } }, 'Kurumsal Kaynak Planlaması (ERP) İş Zekâsı vizyonuyla, analitik pivot, çapraz raporlama, gelişmiş grafik betimlemeli veri analizi ve stratejik karar destek sistemleri odaklı olarak üretilmiştir.'),
-    h('div', { class: 'note', style: { marginTop: '10px' } }, 'Bu sürüm masaüstü programının salt okunur web görünümüdür. Veriler, masaüstü programındaki "Web\'e Gönder" ile Google Drive\'a konan veritabanı dosyasından tarayıcınızda okunur; sunucu yoktur. Kayıt ekleme, düzenleme ve silme masaüstünde yapılır.'),
-    h('div', {}, 'Geliştirici: Mehmet Engin Karataş'),
-    h('div', {}, h('a', { href: 'https://www.linkedin.com/in/mehmet-engin-karatas', target: '_blank', rel: 'noopener' }, 'LinkedIn')),
-    h('div', {}, h('a', { href: 'https://teknostalji.my.canva.site/', target: '_blank', rel: 'noopener' }, 'Web sitesi'))));
+  const hero = h('div', { class: 'about-hero' });
+  const fx = h('canvas', { class: 'about-fx' });
+  hero.append(fx, h('i', { class: 'about-stripe' }),
+    h('div', { class: 'about-htext' },
+      h('div', { class: 'about-over' }, 'MEKSOFT  /  KURUMSAL YAZILIM ÇÖZÜMLERİ'),
+      h('h1', { class: 'about-h1' }, 'Program Hakkında'),
+      h('div', { class: 'about-sub' }, 'Kurumsal Kaynak Yönetimi  •  Finansal Takip  •  Veri Analizi'),
+      h('div', { class: 'about-sub' }, 'İş Zekâsı  •  Karar Destek Sistemleri')),
+    h('span', { class: 'about-badge b1', title: 'Python' }, h('img', { src: 'static/img/badge-python.png', alt: 'Python' })),
+    h('span', { class: 'about-badge b2', title: 'SQL' }, h('img', { src: 'static/img/badge-sql.png', alt: 'SQL' })));
+  const cv = (el, vars) => { for (const [k, v] of Object.entries(vars)) el.style.setProperty(k, v); return el; };   // CSS değişkenleri
+  const tile = (label, value, color) => cv(h('div', { class: 'about-tile' }, h('b', {}, label), h('span', {}, value)), { '--ta': color });
+  const pill = (label, url, fill, fg) => cv(h('a', { class: 'about-pill', href: url, target: '_blank', rel: 'noopener' }, label), { '--pf': fill, '--pc': fg });
+  const lim = Auth.accessUntil(), box = Auth.enabled() && Auth.isMainAdmin()
+    ? h('div', { class: 'accessbox' }, h('b', {}, 'Diğer kullanıcılar için son giriş tarihi:'), h('span', { class: 'acc-date' }, lim || '—'),
+      lim ? h('span', { class: 'acc-state ok' }, `Kayıtlı: ${lim} (bu gün dahil giriş serbest)`) : h('span', { class: 'acc-state none' }, 'Süre sınırı yok.'),
+      h('span', { class: 'muted' }, '· Değiştirmek için masaüstü programı kullanın.')) : null;
+  host.append(h('div', { class: 'about-wrap' },
+    h('div', { class: 'about-card' }, hero,
+      h('div', { class: 'about-body' },
+        h('h2', { id: 'about-brand-title', class: 'about-brand-title', style: { display: 'block', visibility: 'visible', opacity: '1', margin: '0 0 10px', fontSize: '16px', lineHeight: '1.3', fontWeight: '800', color: '#172554' } }, 'MEKSoft® Web Entegrasyon'),
+        h('p', {}, 'Bu program, Yönetim Bilişim Sistemleri uzmanı Mehmet Engin KARATAŞ tarafından, OLAP, OLTP disiplinli ve SQL Lite sorgulama dili tasarımlı olarak Python programlama dilinde yazılmıştır.'),
+        h('p', {}, 'Yapı kurgusunda Google Cloud, Google Drive tabanında sunucusuz olarak başka bir bilgisayar, tablet ya da cep telefonundan ana programa online ya da offline bağlanmanızı, gözlem yapmanızı sağlayan mimari alt yapıda tasarlanmıştır. Böylece karar verici mekanizma gerçek zamanlı olarak verileri görebilmekte karar stratejilerini geliştirebilmektedir.'),
+        h('p', {}, 'Kurumsal Kaynak Planlaması (ERP) İş Zekâsı vizyonuyla, analitik pivot, çapraz raporlama, gelişmiş grafik betimlemeli veri analizi ve stratejik karar destek sistemleri odaklı olarak üretilmiştir.')),
+      h('div', { class: 'about-tiles' }, tile('TEKNOLOJİ', 'Python  •  SQL Lite  •  OLAP / OLTP', '#0f766e'), tile('ÇALIŞMA ODAĞI', 'ERP  •  Analitik Pivot  •  Çapraz Raporlama  •  Karar Destek Sistemi', '#4f46e5')),
+      h('div', { class: 'note', style: { margin: '14px 4px 0', textAlign: 'center' } }, 'Bu sürüm masaüstü programının salt okunur web görünümüdür. Veriler, masaüstü programındaki "Web\'e Gönder" ile Google Drive\'a konan veritabanı dosyasından tarayıcınızda okunur; sunucu yoktur. Kayıt ekleme, düzenleme ve silme masaüstünde yapılır.'),
+      h('div', { class: 'about-foot' },
+        h('div', { class: 'about-brand' }, 'MEKSoft® Yazılım Geliştirme, İş Zekâsı ve Mühendislik Çözümleri 1997 - 2027', h('small', {}, 'MEKSoft® Software Development, Business Intelligence and Engineering Solutions'), h('small', {}, 'Geliştirici: Mehmet Engin Karataş')),
+        h('div', { class: 'about-pills' }, pill('in  LinkedIn', 'https://www.linkedin.com/in/mehmet-engin-karatas', '#e8f2ff', '#0a66c2'), pill('↗  Web Sitesi', 'https://teknostalji.my.canva.site/', '#e7f8f1', '#0f766e')))),
+    box));
+  App.cleanups.push(startAboutFx(hero, fx));
 };
 
 /* ---- yönlendirme ---- */
 async function go(id, push = true) {
   const page = $('#page'); Win.closeAll(); Popup.close(); Menu.close();
+  App.cleanups.splice(0).forEach(f => { try { f(); } catch (e) { } });
   App.current = id; App.setSelection(App.selText(0, 0, 0, 0));
   $$('#nav button').forEach(b => b.classList.toggle('active', b.dataset.id === id));
   $$('#bottombar button[data-id]').forEach(b => b.classList.toggle('active', b.dataset.id === id));
@@ -72,6 +168,7 @@ async function afterDataChange() {
 }
 const pad2 = n => String(n).padStart(2, '0');
 async function refreshNow() {
+  if (Auth.enabled()) Auth.refresh();
   if (Source.handle) { try { const r = await Source.checkLocal({ interactive: true, force: true }); if (r === 'updated') await afterDataChange(); } catch (e) { toast(e.message || 'Yenilenemedi.'); } return; }
   if (Source.state.mode === 'file' || !CFG.CLIENT_ID) { toast('Cihazdan açılan dosya yenilenemez; menüden dosyayı yeniden açın.'); return; }
   try { const r = await Source.check({ interactive: true, force: true }); if (r === 'updated') await afterDataChange(); else toast('Veriler güncel.'); }
@@ -134,7 +231,9 @@ function openSettings(e) {
     { label: `Görünüm: ${dev === 'phone' ? 'Telefon' : 'Bilgisayar'} → ${dev === 'phone' ? 'Bilgisayara' : 'Telefona'} geç`, onClick: () => { Source.setDevice(dev === 'phone' ? 'desktop' : 'phone'); location.reload(); } },
     { label: `${Source.wifiOnly() ? '✓ ' : ''}Yalnızca Wi-Fi'de otomatik güncelle`, onClick: () => { LS.set('wifi_only', Source.wifiOnly() ? '0' : '1'); toast(Source.wifiOnly() ? "Mobil veride otomatik indirme kapalı." : 'Otomatik güncelleme her bağlantıda açık.'); } },
     '-',
-    { label: 'Google bağlantısını kes ve verileri bu cihazdan sil', onClick: async () => { await Source.signOut(); location.reload(); } },
+    ...(Auth.enabled() ? [{ label: 'Oturumu kilitle', onClick: () => Auth.lock() },
+      { label: 'Kullanıcı bilgilerini yenile (Google Drive / kullanici_ayar.json)', onClick: async () => { try { if (!(await Auth.refresh({ interactive: true }))) await Auth.pickFile(); toast('Kullanıcı bilgileri güncellendi.'); } catch (e) { if (!e || e.name !== 'AbortError') toast(e.message || 'Dosya okunamadı.'); } } }, '-'] : []),
+    { label: 'Google bağlantısını kes ve verileri bu cihazdan sil', onClick: async () => { await Source.signOut(); await Auth.forget(); location.reload(); } },
   ]);
 }
 
@@ -148,9 +247,12 @@ function buildBottomBar() {
 (async function boot() {
   const dev = Source.device();
   if (!dev) Source.setDevice(await chooseDevice()); else Source.applyDevice(dev);
-  App.meta = { version: '0.8.31', today: new Date().toISOString().slice(0, 10), personnel_target_hours: 225, income_fields: [], expense_fields: [] };
+  App.meta = { version: '0.8.39', today: new Date().toISOString().slice(0, 10), personnel_target_hours: 225, income_fields: [], expense_fields: [] };
   Source.onStatus = renderStatus; Source.onUpdate = afterDataChange;
   try { await LocalApi.init('vendor/'); } catch (e) { document.body.append(h('div', { class: 'note', style: { margin: '20px' } }, 'SQLite motoru yüklenemedi: ' + e.message)); return; }
+  // Masaüstündeki gibi açılışta kullanıcı adı / parola istenir (config.js içinde REQUIRE_LOGIN:false ile kapatılabilir).
+  Auth.onUser(u => { const f = $('.sidefoot'); if (!f || !u.name) return; let el = $('#sideuser'); if (!el) { el = h('div', { id: 'sideuser', class: 'sideuser' }); f.append(el); } el.textContent = 'Kullanıcı: ' + u.name; });
+  await Auth.ensure();
   let have = await Source.restoreLocal();
   if (!have) have = await Source.loadCache();
   if (!have && CFG.CLIENT_ID && LS.get('connected') === '1') { try { await Source.check({ interactive: false }); have = LocalApi.loaded; } catch (e) { } }
@@ -171,4 +273,11 @@ function buildBottomBar() {
   else if (CFG.CLIENT_ID && Source.state.mode !== 'file') {
     Source.check().then(r => { if (r === 'updated') afterDataChange(); }).catch(() => { }).finally(() => Source.startPolling());
   }
+})();
+
+/* Metni "Excel" ile başlayan tüm düğmeler (tablo "Excel" düğmeleri ve Hizmet / Bakım'daki Excel işlemleri) yeşil zemin / beyaz yazı alır. */
+(() => {
+  const tag = root => { const list = root.nodeType === 1 ? [root, ...root.querySelectorAll('button')] : []; for (const b of list) if (b.tagName === 'BUTTON' && !b.classList.contains('xl') && /^Excel/i.test((b.textContent || '').trim())) b.classList.add('xl'); };
+  const start = () => { tag(document.body); new MutationObserver(ms => { for (const m of ms) m.addedNodes.forEach(n => n.nodeType === 1 && tag(n)); }).observe(document.body, { childList: true, subtree: true }); };
+  document.body ? start() : document.addEventListener('DOMContentLoaded', start);
 })();

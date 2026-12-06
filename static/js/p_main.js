@@ -52,7 +52,7 @@ function txPage(host, kind) {
     const s = searchBox(v => { query = v; t.setRows(v ? all.filter(r => rowMatches(r, v, keys)) : all); });
     const colBox = h('div', { class: 'hidden', style: { padding: '6px 8px', background: '#fff', border: '1px solid var(--line)', borderRadius: '6px' } }, colChecks(t));
     const tog = h('button', { class: 'btn light', onclick: () => colBox.classList.toggle('hidden') }, 'Sütunlar');
-    const csvB = h('button', { class: 'btn', onclick: () => t.exportCSV(`${label}.csv`) }, 'CSV');
+    const csvB = h('button', { class: 'btn', onclick: () => t.exportExcel(`${label}.xlsx`) }, 'Excel');
     const pdfB = h('button', { class: 'btn dark', onclick: () => t.print(label, `${t.getView().length} kayıt`) }, 'PDF Yazdır');
     const clr = h('button', { class: 'btn ghost', onclick: () => { s.value = ''; query = ''; t.clearFilters(); t.setRows(all); } }, 'Filtreleri Temizle');
     const ro = ['Yeni Kayıt', 'Düzenle', 'Sil'].map(l => h('button', { class: 'btn disabled', disabled: true, title: 'Web sürümü salt okunurdur' }, l));
@@ -134,7 +134,7 @@ Pages.reminders = async host => {
     onContext: (rows, e, r) => [{ label: 'Detay (çift tık)', onClick: () => openReminder(r) }, '-', ...roMenu(['Düzenle', 'Tamamlandı Yap', 'Sil'])],
   });
   host.append(h('div', { class: 'titlebar' }, searchBox(v => t.setRows(v ? d.rows.filter(r => rowMatches(r, v, ['party', 'description', 'direction', 'status', 'currency'])) : d.rows)),
-    h('button', { class: 'btn', onclick: () => t.exportCSV('Hatirlatmalar.csv') }, 'CSV'), h('button', { class: 'btn dark', onclick: () => t.print('Hatırlatmalar', '') }, 'PDF Yazdır')), t.host);
+    h('button', { class: 'btn', onclick: () => t.exportExcel('Hatirlatmalar.xlsx') }, 'Excel'), h('button', { class: 'btn dark', onclick: () => t.print('Hatırlatmalar', '') }, 'PDF Yazdır')), t.host);
 };
 
 /* ---- Nakit Kasa ---- */
@@ -172,7 +172,7 @@ Pages.cash = async host => {
   upd();
   host.append(h('div', { class: 'titlebar' }, field('Para birimi', curSel), h('button', { class: 'btn light', onclick: () => colBox.classList.toggle('hidden') }, 'Sütunlar'), sumLine,
     searchBox(v => t.setRows(v ? d.rows.filter(r => rowMatches(r, v, ['source', 'infak_type', 'description', 'person_name', 'unit', 'budget_class', 'transaction', 'expense_type1', 'expense_type2'])) : d.rows)),
-    h('button', { class: 'btn', onclick: () => t.exportCSV('NakitKasa.csv') }, 'CSV'), h('button', { class: 'btn dark', onclick: pdf }, 'PDF')));
+    h('button', { class: 'btn', onclick: () => t.exportExcel('NakitKasa.xlsx') }, 'Excel'), h('button', { class: 'btn dark', onclick: pdf }, 'PDF')));
   wrap.append(colBox, t.host); host.append(wrap);
 };
 
@@ -192,7 +192,7 @@ async function openPartyMovements(id, name) {
     onContext: () => roMenu(['Düzenle', 'Sil']),
   });
   const w = Win.open({ title: `Cari Hareketleri - ${name}`, width: 1150, height: 640, body: h('div', { style: { display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, gap: '8px' } }, h('div', { class: 'summary', style: { textAlign: 'left' } }, `${d.party.kind || ''} · ${d.rows.length} hareket`), t.host),
-    foot: [h('button', { class: 'btn', onclick: () => t.exportCSV(`${name}_hareketler.csv`) }, 'CSV'), h('button', { class: 'btn dark', onclick: () => t.print(`Cari Hareketleri - ${name}`, '') }, 'PDF'), h('span', { class: 'mid' }), h('button', { class: 'btn', onclick: () => w.close() }, 'Kapat')] });
+    foot: [h('button', { class: 'btn', onclick: () => t.exportExcel(`${name}_hareketler.xlsx`) }, 'Excel'), h('button', { class: 'btn dark', onclick: () => t.print(`Cari Hareketleri - ${name}`, '') }, 'PDF'), h('span', { class: 'mid' }), h('button', { class: 'btn', onclick: () => w.close() }, 'Kapat')] });
 }
 Pages.parties = async host => {
   host.append(titlebar('Cari Hesaplar', 'Çift tık: cari hareketleri'));
@@ -207,7 +207,7 @@ Pages.parties = async host => {
     onDblClick: r => openPartyMovements(r.id, r.name),
     onContext: (rows, e, r) => [{ label: 'Cari hareketlerini göster (çift tık)', onClick: () => openPartyMovements(r.id, r.name) }, '-', ...roMenu(['Yeni Cari', 'Düzenle', 'Sil'])],
   });
-  host.append(h('div', { class: 'titlebar' }, searchBox(v => t.setRows(v ? d.rows.filter(r => rowMatches(r, v, ['name', 'kind', 'phone', 'email', 'note'])) : d.rows)), h('button', { class: 'btn', onclick: () => t.exportCSV('Cari.csv') }, 'CSV'), h('button', { class: 'btn dark', onclick: () => t.print('Cari Hesaplar', '') }, 'PDF Yazdır')), t.host);
+  host.append(h('div', { class: 'titlebar' }, searchBox(v => t.setRows(v ? d.rows.filter(r => rowMatches(r, v, ['name', 'kind', 'phone', 'email', 'note'])) : d.rows)), h('button', { class: 'btn', onclick: () => t.exportExcel('Cari.xlsx') }, 'Excel'), h('button', { class: 'btn dark', onclick: () => t.print('Cari Hesaplar', '') }, 'PDF Yazdır')), t.host);
 };
 
 /* ---- Banka / Hesaplar ---- */
@@ -225,7 +225,7 @@ async function openAccountMovements(id, name) {
   const sm = (lbl, a) => `${lbl}: TL ${fmt(a[0])} | USD ${fmt(a[1])} | EURO ${fmt(a[2])}`;
   const w = Win.open({ title: `Hesap Hareketleri - ${name}`, width: 1100, height: 640,
     body: h('div', { style: { display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, gap: '8px' } }, h('div', { class: 'summary', style: { textAlign: 'left', lineHeight: 1.7 } }, `${A.kind || ''} · ${cs} · ${A.account_number || ''}`, h('br'), `Açılış bakiyesi: ${fmt(d.opening)} ${cs}`, h('br'), sm('Gelir', d.income_totals), h('br'), sm('Gider', d.expense_totals), h('br'), sm('Bakiye', d.balances)), t.host),
-    foot: [h('button', { class: 'btn', onclick: () => t.exportCSV(`${name}_hareketler.csv`) }, 'CSV'), h('button', { class: 'btn dark', onclick: () => t.print(`Hesap Hareketleri - ${name}`, '') }, 'PDF'), h('span', { class: 'mid' }), h('button', { class: 'btn', onclick: () => w.close() }, 'Kapat')] });
+    foot: [h('button', { class: 'btn', onclick: () => t.exportExcel(`${name}_hareketler.xlsx`) }, 'Excel'), h('button', { class: 'btn dark', onclick: () => t.print(`Hesap Hareketleri - ${name}`, '') }, 'PDF'), h('span', { class: 'mid' }), h('button', { class: 'btn', onclick: () => w.close() }, 'Kapat')] });
 }
 Pages.accounts = async host => {
   host.append(titlebar('Banka / Hesaplar', 'Özet kartlar · Kartlara tıklayarak hesapları filtreleyin · Çift tık: hesap hareketleri'));
@@ -286,7 +286,7 @@ Pages.accounts = async host => {
   const clear = h('button', { class: 'btn', onclick: () => { cardFilter.value = ''; search.value = ''; searchTerm = ''; draw(); } }, 'Temizle');
   const toolbar = h('div', { class: 'titlebar account-summary-toolbar' },
     search, clear,
-    h('button', { class: 'btn', onclick: () => t.exportCSV('Hesaplar.csv') }, 'CSV'),
+    h('button', { class: 'btn', onclick: () => t.exportExcel('Hesaplar.xlsx') }, 'Excel'),
     h('button', { class: 'btn dark', onclick: () => t.print('Banka / Hesaplar', summary.textContent) }, 'PDF Yazdır'));
 
   function draw() {

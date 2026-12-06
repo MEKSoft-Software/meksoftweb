@@ -13,7 +13,7 @@ async function openClassDetail(direction, category) {
     onDblClick: r => openTxDetail(direction, r, fields), onContext: () => roMenu(['Düzenle', 'Sil']),
   });
   const w = Win.open({ title: `${direction === 'income' ? 'Gelir' : 'Gider'} Sınıfı Detayı - ${category}`, width: 1200, height: 660, body: t.host,
-    foot: [h('button', { class: 'btn', onclick: () => t.exportCSV(`${category}.csv`) }, 'CSV'), h('button', { class: 'btn dark', onclick: () => t.print(`Bütçe Sınıfı - ${category}`, '') }, 'PDF'), h('span', { class: 'mid' }), h('button', { class: 'btn', onclick: () => w.close() }, 'Kapat')] });
+    foot: [h('button', { class: 'btn', onclick: () => t.exportExcel(`${category}.xlsx`) }, 'Excel'), h('button', { class: 'btn dark', onclick: () => t.print(`Bütçe Sınıfı - ${category}`, '') }, 'PDF'), h('span', { class: 'mid' }), h('button', { class: 'btn', onclick: () => w.close() }, 'Kapat')] });
 }
 
 Pages.budget = async host => {
@@ -55,7 +55,7 @@ Pages.budget = async host => {
     const st = sel([['pie', 'Pasta'], ['donut', 'Simit']], 'donut', v => { style = v; drawChart(); });
     const md = sel([['plan', 'Yıllık Bütçe'], ['act', `Gerçekleşen ${nm}`], ['cmp', 'Karşılaştırma']], 'plan', v => { mode = v; drawChart(); });
     const clr = h('button', { class: 'btn ghost', onclick: () => { t.sel.clear(); t.render(); t.fireSel(); } }, 'Seçimi Kaldır');
-    p.append(h('div', { class: 'titlebar' }, field('Grafik', st), field('Gösterim', md), clr, h('button', { class: 'btn', onclick: () => t.exportCSV(`${nm}Butcesi.csv`) }, 'CSV'), h('button', { class: 'btn dark', onclick: () => t.print(`${nm} Bütçesi ${D.year}`, '') }, 'PDF')),
+    p.append(h('div', { class: 'titlebar' }, field('Grafik', st), field('Gösterim', md), clr, h('button', { class: 'btn', onclick: () => t.exportExcel(`${nm}Butcesi.xlsx`) }, 'Excel'), h('button', { class: 'btn dark', onclick: () => t.print(`${nm} Bütçesi ${D.year}`, '') }, 'PDF')),
       h('div', { class: 'split', style: { marginTop: 0 } }, h('div', { class: 'box ' + (isInc ? 'income' : 'expense') }, t.host), h('div', { class: 'box' }, chartHost)));
   };
 

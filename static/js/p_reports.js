@@ -41,7 +41,7 @@ function txDetailWindow(kind, title, rows) {
     totalRow: v => ({ date: 'TOPLAM', amount_tl: fmt(sum(v, r => r.tl)), amount_usd: fmt(sum(v, r => r.usd)), amount_eur: fmt(sum(v, r => r.eur)) }), showTotal: () => true,
     onSelect: s => App.setSelection(selSummaryOf(s)), onDblClick: r => openTxDetail(kind, r, fields), onContext: () => roMenu(['Düzenle', 'Sil']),
   });
-  const w = Win.open({ title, width: 1200, height: 660, body: t.host, foot: [h('button', { class: 'btn', onclick: () => t.exportCSV('detay.csv') }, 'CSV'), h('button', { class: 'btn dark', onclick: () => t.print(title, '') }, 'PDF'), h('span', { class: 'mid' }), h('button', { class: 'btn', onclick: () => w.close() }, 'Kapat')] });
+  const w = Win.open({ title, width: 1200, height: 660, body: t.host, foot: [h('button', { class: 'btn', onclick: () => t.exportExcel('detay.xlsx') }, 'Excel'), h('button', { class: 'btn dark', onclick: () => t.print(title, '') }, 'PDF'), h('span', { class: 'mid' }), h('button', { class: 'btn', onclick: () => w.close() }, 'Kapat')] });
 }
 async function openCariByName(name) {
   try {
@@ -188,7 +188,7 @@ function instrumentTracking(p, kind, incRows, expRows) {
     openChartWindow(name+' Vade Takvimi (TL)',(w,hh)=>Ch.cols(labels,[{name:`Alınan ${name.toLowerCase()} (tahsil edilecek)`,color:'#15803d',values:keys.map(k=>months.get(k).got)},{name:`Verilen ${name.toLowerCase()} (ödenecek)`,color:'#800020',values:keys.map(k=>months.get(k).given)}],{w,h:hh,title:`Vade Aylarına Göre Açık ${plural} (TL)`}));
   }},'Vade Grafiği');
   const pdf=h('button',{class:'btn dark',onclick:()=>T&&T.print(name+' Takip',summary.textContent)},'PDF Yazdır');
-  const csv=h('button',{class:'btn',onclick:()=>T&&T.exportCSV(name+'Takip.csv')},'CSV');
+  const csv=h('button',{class:'btn',onclick:()=>T&&T.exportExcel(name+'Takip.xlsx')},'Excel');
   const readNote=h('span',{class:'note'},'Web sürümü salt okunur: durum değiştirme ve hatırlatma oluşturma masaüstünde yapılır.');
   const top=h('div',{class:'titlebar instrument-toolbar'},h('b',{},name+' Takip'),chartBtn,csv,pdf,readNote);
   trackingShell(p,[],h('div',{class:'instrument-content',style:{display:'flex',flexDirection:'column',flex:1,minHeight:0,gap:'4px'}},cardRow,filters,top,summary,tableHost));
@@ -269,11 +269,11 @@ function financialTab(p, inc, exp) {
       totalRow: v => ({ date: 'NET', tl: fmt(sum(v, x => x.kind === 'Gelir' ? x.rtl : -x.rtl)), usd: fmt(sum(v, x => x.kind === 'Gelir' ? x.rusd : -x.rusd)), eur: fmt(sum(v, x => x.kind === 'Gelir' ? x.reur : -x.reur)) }), showTotal: () => true,
       onDblClick: x => openTxDetail(x.kind === 'Gelir' ? 'income' : 'expense', x, x.kind === 'Gelir' ? App.meta.income_fields : App.meta.expense_fields), onContext: () => roMenu(['Düzenle', 'Sil']),
     });
-    const [y, mm] = r.month.split('-'); const w = Win.open({ title: `Ay Hareketleri - ${y} ${MONTHS[+mm - 1]}`, width: 1200, height: 640, body: tb.host, foot: [h('button', { class: 'btn', onclick: () => tb.exportCSV('ay_hareketleri.csv') }, 'CSV'), h('button', { class: 'btn dark', onclick: () => tb.print('Ay Hareketleri', `${y} ${MONTHS[+mm - 1]}`) }, 'PDF'), h('span', { class: 'mid' }), h('button', { class: 'btn', onclick: () => w.close() }, 'Kapat')] });
+    const [y, mm] = r.month.split('-'); const w = Win.open({ title: `Ay Hareketleri - ${y} ${MONTHS[+mm - 1]}`, width: 1200, height: 640, body: tb.host, foot: [h('button', { class: 'btn', onclick: () => tb.exportExcel('ay_hareketleri.xlsx') }, 'Excel'), h('button', { class: 'btn dark', onclick: () => tb.print('Ay Hareketleri', `${y} ${MONTHS[+mm - 1]}`) }, 'PDF'), h('span', { class: 'mid' }), h('button', { class: 'btn', onclick: () => w.close() }, 'Kapat')] });
   }
   const syncFilters = () => { infak.el.style.display = showI.checked ? '' : 'none'; t1.el.style.display = t2.el.style.display = showE.checked ? '' : 'none'; };
   showI.onchange = () => { syncFilters(); refresh(); }; showE.onchange = () => { syncFilters(); refresh(); };
-  p.append(h('div', { class: 'titlebar' }, ...labels, h('button', { class: 'btn dark', onclick: () => t.print('Gelir / Gider Özeti', labels.map(l => l.textContent).join(' | ')) }, 'PDF'), h('button', { class: 'btn', onclick: () => t.exportCSV('GelirGiderOzeti.csv') }, 'CSV')),
+  p.append(h('div', { class: 'titlebar' }, ...labels, h('button', { class: 'btn dark', onclick: () => t.print('Gelir / Gider Özeti', labels.map(l => l.textContent).join(' | ')) }, 'PDF'), h('button', { class: 'btn', onclick: () => t.exportExcel('GelirGiderOzeti.xlsx') }, 'Excel')),
     h('div', { class: 'filters' }, h('div', { class: 'fcol' }, h('label', { class: 'chk' }, showI, 'Gelir'), h('label', { class: 'chk' }, showE, 'Gider')), infak.el, t1.el, t2.el, months.el),
     h('div', { class: 'split', style: { minHeight: '320px', marginTop: '8px' } }, h('div', { class: 'box' }, t.host), h('div', { class: 'box' }, cb)));
   syncFilters(); refresh();
@@ -306,7 +306,7 @@ function dimReport(p, kind, data, label, key) {
   };
   const isIncome = () => kind === 'income';
   const cb = chartBox(fn, `${label} Raporu`); t.o.onSelect = rows => { App.setSelection(selSummaryOf(rows)); cb.redraw && cb.redraw(); };
-  p.append(h('div', { class: 'titlebar' }, h('button', { class: 'btn', onclick: () => t.exportCSV(`${label}.csv`) }, 'CSV'), h('button', { class: 'btn dark', onclick: () => t.print(`${isIncome() ? 'Gelir' : 'Gider'} Raporu - ${label}`, '') }, 'PDF'), h('span', { class: 'muted' }, 'Satıra çift tıklayınca kayıtlar açılır; grafiğe çift tıklayınca büyür.')),
+  p.append(h('div', { class: 'titlebar' }, h('button', { class: 'btn', onclick: () => t.exportExcel(`${label}.xlsx`) }, 'Excel'), h('button', { class: 'btn dark', onclick: () => t.print(`${isIncome() ? 'Gelir' : 'Gider'} Raporu - ${label}`, '') }, 'PDF'), h('span', { class: 'muted' }, 'Satıra çift tıklayınca kayıtlar açılır; grafiğe çift tıklayınca büyür.')),
     h('div', { class: 'split', style: { marginTop: 0 } }, h('div', { class: 'box' }, t.host), h('div', { class: 'box' }, cb)));
 }
 function pivotTab(p, kind, data) {
@@ -358,7 +358,7 @@ function pivotTab(p, kind, data) {
     openChartWindow(`Pivot Simit Grafik - ${isInc ? 'Gelir' : 'Gider'}`, (w, hh) => Ch.pie(items, { w, h: hh, title: `Pivot - ${val.value}`, center: fmt(sum(items, i => i.value)) }));
   };
   const clear = () => { rowPick.clear(); altPick.clear(); search.value = ''; query = ''; val.value = 'TUTAR(TL)'; colPickUpdate(); refresh(); };
-  p.append(h('div', { class: 'titlebar' }, field('Satırlar', rowSel), field('Sütun alanı', colFieldSel), rp, altBtn, field('Değer', val), h('button', { class: 'btn donut', onclick: donut }, 'Simit Grafik'), h('button', { class: 'btn ghost', onclick: clear }, 'Filtreleri Temizle'), h('button', { class: 'btn dark', onclick: () => tbl && tbl.print(`${isInc ? 'Gelir' : 'Gider'} Pivot`, note.textContent) }, 'PDF Rapor'), h('button', { class: 'btn', onclick: () => tbl && tbl.exportCSV('Pivot.csv') }, 'CSV'), search), note, holder);
+  p.append(h('div', { class: 'titlebar' }, field('Satırlar', rowSel), field('Sütun alanı', colFieldSel), rp, altBtn, field('Değer', val), h('button', { class: 'btn donut', onclick: donut }, 'Simit Grafik'), h('button', { class: 'btn ghost', onclick: clear }, 'Filtreleri Temizle'), h('button', { class: 'btn dark', onclick: () => tbl && tbl.print(`${isInc ? 'Gelir' : 'Gider'} Pivot`, note.textContent) }, 'PDF Rapor'), h('button', { class: 'btn', onclick: () => tbl && tbl.exportExcel('Pivot.xlsx') }, 'Excel'), search), note, holder);
   colField = names.find(n => keyOf(n) !== keyOf(rowSel.value)); colFieldSel.value = colField; refresh();
 }
 
@@ -443,7 +443,7 @@ function categoryTracking(p, rows) {
     };
     chartWin = openChartWindow(baseTitle, chart, switchButton);
   };
-  trackingShell(p, [cat, per, inf], h('div', { style: { display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, gap: '6px' } }, h('div', { class: 'titlebar' }, h('b', {}, 'Seçilen Destekçilere Ait Gelir Kayıtları'), info, h('button', { class: 'btn donut', onclick: donut }, 'Simit Grafik'), h('button', { class: 'btn', onclick: () => t.exportCSV('DestekciTakip.csv') }, 'CSV'), h('button', { class: 'btn dark', onclick: () => t.print('Destekçi Takip', info.textContent) }, 'PDF')), t.host));
+  trackingShell(p, [cat, per, inf], h('div', { style: { display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, gap: '6px' } }, h('div', { class: 'titlebar' }, h('b', {}, 'Seçilen Destekçilere Ait Gelir Kayıtları'), info, h('button', { class: 'btn donut', onclick: donut }, 'Simit Grafik'), h('button', { class: 'btn', onclick: () => t.exportExcel('DestekciTakip.xlsx') }, 'Excel'), h('button', { class: 'btn dark', onclick: () => t.print('Destekçi Takip', info.textContent) }, 'PDF')), t.host));
   syncP();
 }
 
@@ -519,7 +519,7 @@ function districtTracking(p, rows) {
     };
     chartWin = openChartWindow(singleDistrict ? `${districts[0]} - İlçe Dağılımı (TL)` : 'İlçe Dağılımı (TL)', chart, switchButton);
   };
-  trackingShell(p, [dist, inf], h('div', { style: { display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, gap: '6px' } }, h('div', { class: 'titlebar' }, h('b', {}, 'İlçe / İnfak Türü Dağılımı (TL)'), info, h('button', { class: 'btn donut', onclick: donut }, 'Dağılım Grafiği'), h('button', { class: 'btn', onclick: () => T && T.exportCSV('IlceTakip.csv') }, 'CSV'), h('button', { class: 'btn dark', onclick: () => T && T.print('İlçe Takip', info.textContent) }, 'PDF')), holder));
+  trackingShell(p, [dist, inf], h('div', { style: { display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, gap: '6px' } }, h('div', { class: 'titlebar' }, h('b', {}, 'İlçe / İnfak Türü Dağılımı (TL)'), info, h('button', { class: 'btn donut', onclick: donut }, 'Dağılım Grafiği'), h('button', { class: 'btn', onclick: () => T && T.exportExcel('IlceTakip.xlsx') }, 'Excel'), h('button', { class: 'btn dark', onclick: () => T && T.print('İlçe Takip', info.textContent) }, 'PDF')), holder));
   syncI();
 }
 
@@ -609,7 +609,7 @@ function ilykTracking(p, rows) {
     };
     chartWin = openChartWindow(baseTitle, chart, switchButton);
   };
-  trackingShell(p, [roles, per, inf], h('div', { style: { display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, gap: '6px' } }, h('div', { class: 'titlebar' }, h('b', {}, 'İl Y.K. Takip'), ...radios, searchBox(v => { query = v; draw(); }, 'Kişi ara...'), h('button', { class: 'btn donut', onclick: donut }, 'Simit Grafik'), h('button', { class: 'btn', onclick: () => T && T.exportCSV('IlYKTakip.csv') }, 'CSV'), h('button', { class: 'btn dark', onclick: () => T && T.print('İl Y.K. Takip', '') }, 'PDF')), holder));
+  trackingShell(p, [roles, per, inf], h('div', { style: { display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, gap: '6px' } }, h('div', { class: 'titlebar' }, h('b', {}, 'İl Y.K. Takip'), ...radios, searchBox(v => { query = v; draw(); }, 'Kişi ara...'), h('button', { class: 'btn donut', onclick: donut }, 'Simit Grafik'), h('button', { class: 'btn', onclick: () => T && T.exportExcel('IlYKTakip.xlsx') }, 'Excel'), h('button', { class: 'btn dark', onclick: () => T && T.print('İl Y.K. Takip', '') }, 'PDF')), holder));
   syncP();
 }
 
@@ -645,6 +645,6 @@ function resmiTracking(p, rows) {
     }
     holder.replaceChildren(T.host);
   }
-  trackingShell(p, [per, src], h('div', { style: { display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, gap: '6px' } }, h('div', { class: 'titlebar' }, hdr, h('span', { class: 'grow' }), searchBox(v => { qp = v; draw(); }, 'Kişi / kaynak ara...'), lim, limBtn, h('button', { class: 'btn', onclick: () => T && T.exportCSV('Resmi.csv') }, 'CSV'), h('button', { class: 'btn dark', onclick: () => T && T.print('Resmi Takip', hdr.textContent) }, 'PDF')), holder));
+  trackingShell(p, [per, src], h('div', { style: { display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, gap: '6px' } }, h('div', { class: 'titlebar' }, hdr, h('span', { class: 'grow' }), searchBox(v => { qp = v; draw(); }, 'Kişi / kaynak ara...'), lim, limBtn, h('button', { class: 'btn', onclick: () => T && T.exportExcel('Resmi.xlsx') }, 'Excel'), h('button', { class: 'btn dark', onclick: () => T && T.print('Resmi Takip', hdr.textContent) }, 'PDF')), holder));
   draw();
 }

@@ -32,8 +32,8 @@ function attendanceCols() {
     { key: 'flags', label: 'DURUM', width: 140, get: flagText, fmt: flagText }, { key: 'note', label: 'NOT', width: 220 }];
 }
 function openEmployeeDetail(e) {
-  // Personel kartı ayrıntısından da doğrudan Maaş Dökümü açılabilsin.
-  return openRecordWindow(`Personel Kartı - ${e.full_name}`, [['Sicil No', e.employee_no], ['Ad Soyad', e.full_name], ['Departman', e.department], ['Görev', e.position], ['Telefon', e.phone], ['E-posta', e.email], ['İşe Giriş', dd(e.hire_iso)], ['Durum', e.status], ['Çıkış Tarihi', dd(e.exit_iso)], ['Not', e.note]],
+  // Alan adları ve sırası masaüstündeki Personel Kartı penceresiyle aynıdır; Maaş Dökümü düğmesi burada durur.
+  return openRecordWindow(`Personel Kartı - ${e.full_name}`, [['Sicil No', e.employee_no], ['Ad Soyad', e.full_name], ['Birim', e.department], ['Görev / Ünvan', e.position], ['Telefon', e.phone], ['E-posta', e.email], ['Doğum Tarihi', dd(e.birth_iso)], ['Yaş', e.age], ['İşe Giriş Tarihi', dd(e.hire_iso)], ['İşten Çıkış Tarihi', dd(e.exit_iso)], ['Çalışma Süresi', e.tenure], ['Durum', e.status], ['Not', e.note]],
     h('button', { class: 'btn dark', onclick: () => openSalaryStatement(e.full_name) }, 'Maaş Dökümü'));
 }
 
@@ -64,7 +64,7 @@ async function openSalaryStatement(employeeName) {
       t.host);
     let w;
     w = Win.open({ title: `Maaş Dökümü - ${name}`, width: 1200, height: 640, body,
-      foot: [h('button', { class: 'btn', onclick: () => t.exportCSV(`${name}_Maas_Dokumu.csv`) }, 'CSV'),
+      foot: [h('button', { class: 'btn', onclick: () => t.exportExcel(`${name}_Maas_Dokumu.xlsx`) }, 'Excel'),
         h('button', { class: 'btn dark', onclick: () => t.print('Maaş Dökümü', name) }, 'PDF Yazdır'),
         h('span', { class: 'mid' }), h('button', { class: 'btn', onclick: () => w.close() }, 'Kapat')] });
   } catch (e) { toast(e.message || 'Maaş dökümü yüklenemedi.'); }
@@ -161,15 +161,23 @@ Pages.personnel = async host => {
       const d = await App.api('/api/personnel/employees');
       let t;
       t = new DataTable({
-        rows: d.rows, rowId: r => r.id, numbering: true, defaultSort: { key: 'employee_no', dir: 1 },
-        columns: [{ key: 'employee_no', label: 'SİCİL NO', width: 90 }, { key: 'full_name', label: 'AD SOYAD', width: 200 }, { key: 'department', label: 'DEPARTMAN', width: 140 }, { key: 'position', label: 'GÖREV', width: 140 }, { key: 'phone', label: 'TELEFON', width: 120 }, { key: 'email', label: 'E-POSTA', width: 170 }, { key: 'hire_iso', label: 'İŞE GİRİŞ', type: 'date', width: 100, fmt: r => dd(r.hire_iso) }, { key: 'status', label: 'DURUM', width: 90 }, { key: 'exit_iso', label: 'ÇIKIŞ', type: 'date', width: 100, fmt: r => dd(r.exit_iso) }, { key: 'note', label: 'NOT', width: 200 }],
+        rows: d.rows, rowId: r => r.id, numbering: true, defaultSort: { key: 'full_name', dir: 1 },
+        columns: [
+          // Masaüstü Personel Kartları tablosu: Sicil No, Ad Soyad, Birim, Görev / Ünvan, Telefon, Yaş, İşe Giriş, İşten Çıkış Tarihi, Çalışma Süresi, Durum
+          { key: 'employee_no', label: 'SİCİL NO', width: 90 }, { key: 'full_name', label: 'AD SOYAD', width: 190 }, { key: 'department', label: 'BİRİM', width: 150 },
+          { key: 'position', label: 'GÖREV / ÜNVAN', width: 150 }, { key: 'phone', label: 'TELEFON', width: 120 },
+          { key: 'age', label: 'YAŞ', type: 'num', align: 'c', width: 60, get: r => (r.age === '' ? '' : Number(r.age)), fmt: r => r.age },
+          { key: 'hire_iso', label: 'İŞE GİRİŞ', type: 'date', align: 'c', width: 100, fmt: r => dd(r.hire_iso) },
+          { key: 'exit_iso', label: 'İŞTEN ÇIKIŞ TARİHİ', type: 'date', align: 'c', width: 130, fmt: r => dd(r.exit_iso) },
+          { key: 'tenure', label: 'ÇALIŞMA SÜRESİ', type: 'num', align: 'c', width: 140, get: r => r.tenure_days, fmt: r => r.tenure },
+          { key: 'status', label: 'DURUM', align: 'c', width: 80 }],
         rowClass: r => r.status && r.status !== 'Aktif' ? 'warnrow' : '',
         onSelect: rows => App.setSelection(App.selText(rows.length, 0, 0, 0)),
         // Maaş Dökümü yalnızca personel satırına çift tıklanınca açılan kart penceresindedir.
         onDblClick: openEmployeeDetail,
         onContext: (rows, e, r) => [{ label: 'Kartı göster (çift tık)', onClick: () => openEmployeeDetail(r) }, '-', ...roMenu(['Yeni Personel', 'Düzenle', 'Sil'])],
       });
-      p.append(h('div', { class: 'titlebar' }, searchBox(v => t.setRows(v ? d.rows.filter(r => rowMatches(r, v, ['employee_no', 'full_name', 'department', 'position', 'status'])) : d.rows)), h('button', { class: 'btn', onclick: () => t.exportCSV('Personel.csv') }, 'CSV'), h('button', { class: 'btn dark', onclick: () => t.print('Personel Kartları', '') }, 'PDF')), t.host);
+      p.append(h('div', { class: 'titlebar' }, searchBox(v => t.setRows(v ? d.rows.filter(r => rowMatches(r, v, ['employee_no', 'full_name', 'department', 'position', 'status'])) : d.rows)), h('button', { class: 'btn', onclick: () => t.exportExcel('Personel.xlsx') }, 'Excel'), h('button', { class: 'btn dark', onclick: () => t.print('Personel Kartları', '') }, 'PDF')), t.host);
     } },
     { label: 'Aylık Personel İcmali', noscroll: true, build: async p => {
       const per = h('input', { type: 'month', value: monthNow() }), tg = h('input', { type: 'number', value: defTarget, style: { width: '80px' }, min: 0 });
@@ -182,7 +190,7 @@ Pages.personnel = async host => {
       });
       const load = async () => { try { const d = await App.api(`/api/personnel/monthly?period=${per.value}&target=${tg.value}`); t.setRows(d.rows); } catch (e) { toast(e.message); } };
       per.onchange = load; tg.onchange = load;
-      p.append(h('div', { class: 'titlebar' }, field('Dönem', per), field('Aylık hedef saat', tg), h('button', { class: 'btn', onclick: () => t.exportCSV('AylikIcmal.csv') }, 'CSV'), h('button', { class: 'btn dark', onclick: () => t.print('Aylık Personel İcmali', ymToDot(per.value)) }, 'PDF')), t.host);
+      p.append(h('div', { class: 'titlebar' }, field('Dönem', per), field('Aylık hedef saat', tg), h('button', { class: 'btn', onclick: () => t.exportExcel('AylikIcmal.xlsx') }, 'Excel'), h('button', { class: 'btn dark', onclick: () => t.print('Aylık Personel İcmali', ymToDot(per.value)) }, 'PDF')), t.host);
       load();
     } },
     { label: 'Personel Performans', noscroll: true, build: async p => {
@@ -190,7 +198,7 @@ Pages.personnel = async host => {
       const mcols = MON3.map((m, i) => ({ key: 'm' + i, label: m.toUpperCase(), width: 62, align: 'c', get: r => r.month_minutes[i], type: 'num', fmt: r => r.months[i] }));
       const t = new DataTable({
         rows: [], wide: true, rowId: r => r.id, numbering: true,
-        columns: [{ key: 'department', label: 'DEPARTMAN', width: 120 }, { key: 'name', label: 'AD SOYAD', width: 170 }, ...mcols, { key: 'worked', label: 'ÇALIŞILAN', width: 90, align: 'c' }, { key: 'required', label: 'GEREKEN', width: 90, align: 'c' }, { key: 'difference', label: 'FARK', width: 90, align: 'c', get: r => r.diff_minutes, type: 'num', fmt: r => r.difference, cls: r => r.diff_minutes < 0 ? 'neg' : 'pos' },
+        columns: [{ key: 'department', label: 'BİRİM', width: 120 }, { key: 'name', label: 'AD SOYAD', width: 170 }, ...mcols, { key: 'worked', label: 'ÇALIŞILAN', width: 90, align: 'c' }, { key: 'required', label: 'GEREKEN', width: 90, align: 'c' }, { key: 'difference', label: 'FARK', width: 90, align: 'c', get: r => r.diff_minutes, type: 'num', fmt: r => r.difference, cls: r => r.diff_minutes < 0 ? 'neg' : 'pos' },
           { key: 'holiday', label: 'TATİL', width: 60, align: 'c', get: r => r.flags.holiday, type: 'num' }, { key: 'leave', label: 'İZİN', width: 60, align: 'c', get: r => r.flags.leave, type: 'num' }, { key: 'annual', label: 'Y.İZİN', width: 60, align: 'c', get: r => r.flags.annual, type: 'num' }],
         onSelect: rows => App.setSelection(App.selText(rows.length, 0, 0, 0)),
         onDblClick: r => singleChart(r), onContext: (rows, e, r) => [{ label: 'Personel grafiği (çift tık)', onClick: () => singleChart(r) }, { label: 'Genel Performans Grafiği', onClick: generalChart }],
@@ -222,7 +230,7 @@ Pages.personnel = async host => {
       const load = async () => { try { data = await App.api(`/api/personnel/performance?period=${per.value}&target=${tg.value}`); t.setRows(data.rows); info.textContent = `Rapor tarihi: ${data.report_date} · Dönem sonu: ${MONTHS[data.cutoff_month - 1] || ''} · Hedef: ${data.target_hours} saat/ay`; } catch (e) { toast(e.message); } };
       const info = h('span', { class: 'muted' });
       per.onchange = load; tg.onchange = load;
-      p.append(h('div', { class: 'titlebar' }, field('Dönem', per), field('Aylık hedef saat', tg), h('button', { class: 'btn donut', onclick: generalChart }, 'Genel Performans Grafiği'), h('button', { class: 'btn', onclick: () => t.exportCSV('Performans.csv') }, 'CSV'), h('button', { class: 'btn dark', onclick: () => t.print('Personel Performans', info.textContent) }, 'PDF'), info), t.host);
+      p.append(h('div', { class: 'titlebar' }, field('Dönem', per), field('Aylık hedef saat', tg), h('button', { class: 'btn donut', onclick: generalChart }, 'Genel Performans Grafiği'), h('button', { class: 'btn', onclick: () => t.exportExcel('Performans.xlsx') }, 'Excel'), h('button', { class: 'btn dark', onclick: () => t.print('Personel Performans', info.textContent) }, 'PDF'), info), t.host);
       load();
     } },
     { label: 'Mesai / İzin Takip', noscroll: true, build: async p => {
@@ -231,14 +239,14 @@ Pages.personnel = async host => {
       const per = h('input', { type: 'month' });
       const t = new DataTable({
         rows: d.rows, rowId: r => r.id, numbering: true, defaultSort: { key: 'date', dir: -1 },
-        columns: [{ key: 'date', label: 'TARİH', type: 'date', width: 96, get: r => r.date, fmt: r => dd(r.date) }, { key: 'no', label: 'SİCİL', width: 80 }, { key: 'name', label: 'AD SOYAD', width: 180 }, { key: 'department', label: 'DEPARTMAN', width: 130 }, { key: 'position', label: 'GÖREV', width: 130 }, { key: 'holiday', label: 'TATİL MESAİSİ', width: 110, align: 'c', fmt: r => r.holiday ? 'X' : '' }, { key: 'leave', label: 'İZİN', width: 70, align: 'c', fmt: r => r.leave ? 'X' : '' }, { key: 'annual', label: 'Y.İZİN', width: 70, align: 'c', fmt: r => r.annual ? 'X' : '' }],
+        columns: [{ key: 'date', label: 'TARİH', type: 'date', width: 96, get: r => r.date, fmt: r => dd(r.date) }, { key: 'no', label: 'SİCİL', width: 80 }, { key: 'name', label: 'AD SOYAD', width: 180 }, { key: 'department', label: 'BİRİM', width: 130 }, { key: 'position', label: 'GÖREV / ÜNVAN', width: 140 }, { key: 'holiday', label: 'TATİL MESAİSİ', width: 110, align: 'c', fmt: r => r.holiday ? 'X' : '' }, { key: 'leave', label: 'İZİN', width: 70, align: 'c', fmt: r => r.leave ? 'X' : '' }, { key: 'annual', label: 'Y.İZİN', width: 70, align: 'c', fmt: r => r.annual ? 'X' : '' }],
         totalRow: rows => ({ date: 'TOPLAM', holiday: sum(rows, r => r.holiday), leave: sum(rows, r => r.leave), annual: sum(rows, r => r.annual) }), showTotal: () => true,
         onSelect: rows => App.setSelection(App.selText(rows.length, 0, 0, 0)),
         onDblClick: r => openLeaveDetail(r.employee_id, r.name), onContext: (rows, e, r) => [{ label: 'Kişinin izin detayları (çift tık)', onClick: () => openLeaveDetail(r.employee_id, r.name) }],
       });
       const load = async () => { const q = []; if (emp.value) q.push('employee_id=' + emp.value); if (per.value) q.push('period=' + ymToDot(per.value)); try { t.setRows((await App.api('/api/personnel/leave?' + q.join('&'))).rows); } catch (e) { toast(e.message); } };
       emp.onchange = load; per.onchange = load;
-      p.append(h('div', { class: 'titlebar' }, field('Personel', emp), field('Dönem', per), h('button', { class: 'btn ghost', onclick: () => { per.value = ''; emp.value = ''; load(); } }, 'Temizle'), h('button', { class: 'btn', onclick: () => t.exportCSV('IzinTakip.csv') }, 'CSV'), h('button', { class: 'btn dark', onclick: () => t.print('Mesai / İzin Takip', '') }, 'PDF')), t.host);
+      p.append(h('div', { class: 'titlebar' }, field('Personel', emp), field('Dönem', per), h('button', { class: 'btn ghost', onclick: () => { per.value = ''; emp.value = ''; load(); } }, 'Temizle'), h('button', { class: 'btn', onclick: () => t.exportExcel('IzinTakip.xlsx') }, 'Excel'), h('button', { class: 'btn dark', onclick: () => t.print('Mesai / İzin Takip', '') }, 'PDF')), t.host);
     } },
     { label: 'Günlük Giriş / Çıkış', noscroll: true, build: async p => {
       const d = await App.api('/api/personnel/attendance');
@@ -251,7 +259,7 @@ Pages.personnel = async host => {
         onDblClick: r => openRecordWindow('Giriş / Çıkış Kaydı', [['Personel', r.employee], ['Tarih', dd(r.date)], ['Giriş', r.entry], ['Çıkış', r.exit], ['Mola (dk)', r.break], ['Çalışma', r.hours], ['Durum', flagText(r)], ['Not', r.note]]),
         onContext: () => roMenu(['Yeni Kayıt', 'Düzenle', 'Sil']),
       });
-      p.append(h('div', { class: 'titlebar' }, searchBox(v => t.setRows(v ? d.rows.filter(r => rowMatches(r, v, ['employee', 'date', 'note'])) : d.rows)), h('button', { class: 'btn', onclick: () => t.exportCSV('GirisCikis.csv') }, 'CSV'), h('button', { class: 'btn dark', onclick: () => t.print('Günlük Giriş / Çıkış', '') }, 'PDF')), t.host);
+      p.append(h('div', { class: 'titlebar' }, searchBox(v => t.setRows(v ? d.rows.filter(r => rowMatches(r, v, ['employee', 'date', 'note'])) : d.rows)), h('button', { class: 'btn', onclick: () => t.exportExcel('GirisCikis.xlsx') }, 'Excel'), h('button', { class: 'btn dark', onclick: () => t.print('Günlük Giriş / Çıkış', '') }, 'PDF')), t.host);
     } },
   ]);
 };

@@ -329,10 +329,31 @@ const LocalApi = (() => {
   }
   const sortEmps = (emps, keyFn) => emps.slice().sort((a, b) => { const ka = keyFn(a), kb = keyFn(b); for (let i = 0; i < ka.length; i++) { const c = cmpStr(ka[i], kb[i]); if (c) return c; } return 0; });
 
+  /* Masaüstü _personnel_age_text / _personnel_tenure_text ile aynı hesap */
+  const isoParts = v => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(pyStr(v).trim().slice(0, 10)); return m ? [+m[1], +m[2], +m[3]] : null; };
+  const utcDay = ([y, m, d]) => Date.UTC(y, m - 1, d) / 86400000;
+  function personnelAge(birthIso, todayIso) {
+    const b = isoParts(birthIso), t = isoParts(todayIso); if (!b || !t) return '';
+    const age = t[0] - b[0] - ((t[1] < b[1] || (t[1] === b[1] && t[2] < b[2])) ? 1 : 0);
+    return age >= 0 ? String(age) : '';
+  }
+  function personnelTenure(hireIso, exitIso, todayIso) {
+    const hire = isoParts(hireIso); if (!hire) return { text: '', days: 0 };
+    const end = isoParts(exitIso) || isoParts(todayIso); if (!end || utcDay(end) < utcDay(hire)) return { text: '', days: 0 };
+    let months = (end[0] - hire[0]) * 12 + (end[1] - hire[1]); if (end[2] < hire[2]) months -= 1;
+    const mi = hire[1] - 1 + months, year = hire[0] + Math.floor(mi / 12), month = (mi % 12) + 1;
+    const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();      // ay sonu taşmalarında gün sınırlanır
+    const days = Math.round(utcDay(end) - utcDay([year, month, Math.min(hire[2], lastDay)]));
+    return { text: `${Math.floor(months / 12)} Yıl ${months % 12} Ay ${days} Gün`, days: Math.round(utcDay(end) - utcDay(hire)) };
+  }
   H.empList = () => {
-    const att = loadAttendance();
+    const att = loadAttendance(), todayIso = today().iso;
     const emps = sortEmps(loadEmployees(att), e => [ciKey(e.full_name), ciKey(e.employee_no)]);
-    return { rows: emps.map(e => ({ ...cleanRow(e), hire_iso: isoOrRaw(e.hire_date), exit_iso: isoOrRaw(e.exit_date) })) };
+    return { rows: emps.map(e => {
+      const hire_iso = isoOrRaw(e.hire_date), exit_iso = isoOrRaw(e.exit_date), birth_iso = isoOrRaw(e.birth_date);
+      const ten = personnelTenure(hire_iso, exit_iso, todayIso);
+      return { ...cleanRow(e), hire_iso, exit_iso, birth_iso, age: personnelAge(birth_iso, todayIso), tenure: ten.text, tenure_days: ten.days };
+    }) };
   };
   H.attList = () => {
     const att = loadAttendance(), names = {}; for (const e of loadEmployees(att)) names[e.id] = e;

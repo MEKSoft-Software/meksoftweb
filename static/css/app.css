@@ -57,6 +57,8 @@ button{cursor:pointer}
 .btn.green{background:#16803c;border-color:#16803c;color:#fff}
 .btn.dark{background:#0f172a;border-color:#0f172a;color:#fff}
 .btn.ghost{border-color:#94a3b8;background:transparent}
+.btn.xl,.btn.primary.xl{background:#16803c;border-color:#16803c;color:#fff}
+.btn.xl:hover:not(:disabled),.btn.primary.xl:hover:not(:disabled){background:#126b32;border-color:#126b32}
 .btn.donut{background:#7c3aed;border-color:#7c3aed;color:#fff}
 .btn.light{background:#dbeafe;border-color:#93c5fd;color:#1e3a8a}
 .btn:disabled,.btn.disabled{opacity:.45;cursor:not-allowed}
@@ -418,3 +420,68 @@ body.mobile .statusbar button{pointer-events:auto}
   body.mobile .dt-scroll{overflow-x:auto!important;overflow-y:auto!important;min-width:0!important;width:100%!important;max-width:100%!important;touch-action:pan-x pan-y!important;-webkit-overflow-scrolling:touch!important}
   body.mobile .dt-scroll>table{max-width:none!important}
 }
+
+/* ============ v0.8.37 — Giriş (kullanıcı adı / parola) ============ */
+.authgate{position:fixed;inset:0;z-index:5000;background:#eef2ff;display:flex;align-items:center;justify-content:center;padding:16px;overflow:auto}
+.auth-card{background:#fff;border:1px solid #dbe3f0;border-radius:14px;padding:26px 32px 24px;width:100%;max-width:420px;box-shadow:0 18px 50px rgba(15,23,42,.14);display:flex;flex-direction:column;box-sizing:border-box}
+.auth-brand{display:flex;align-items:center}
+.auth-mark{background:#064e3b;color:#fff;font-weight:700;font-size:15px;width:42px;text-align:center;padding:7px 0;border-radius:2px}
+.auth-brand b{color:#064e3b;font-size:19px;margin-left:9px}
+.auth-brand small{margin-left:auto;color:#94a3b8;font-weight:700;font-size:9px;letter-spacing:.6px;padding-top:8px}
+.auth-sep{height:1px;background:#e2e8f0;margin:14px 0 16px}
+.auth-title{margin:0 0 6px;font-size:19px;color:#0f172a}
+.auth-sub{margin:0 0 10px;font-size:12.5px;line-height:1.55;color:#64748b}
+.auth-hint{color:#94a3b8;font-size:11.5px;line-height:1.5;margin-top:10px}
+.auth-lbl{text-align:center;font-size:12px;font-weight:700;color:#334155;margin:10px 0 5px}
+.auth-input{align-self:center;width:100%;max-width:270px;box-sizing:border-box;text-align:center;font-size:15px;padding:9px 10px;border:1px solid #cbd5e1;border-radius:4px;background:#f8fafc;color:#0f172a}
+.auth-input:focus{outline:none;border-color:#064e3b;box-shadow:0 0 0 1px #064e3b}
+.auth-show{align-self:center;display:flex;align-items:center;gap:6px;margin-top:9px;font-size:12px;color:#64748b;cursor:pointer}
+.auth-msg{margin-top:9px;color:#be123c;font-size:12.5px;white-space:pre-line;line-height:1.45}
+.auth-msg.center{text-align:center}.auth-msg.ok{color:#15803d}
+.auth-btn{align-self:center;width:72%;margin-top:13px;padding:10px 14px;border:0;border-radius:4px;background:#064e3b;color:#fff;font-weight:700;font-size:13px;cursor:pointer;font-family:inherit}
+.auth-btn:hover:not(:disabled){background:#0a6a50}.auth-btn:disabled{opacity:.55;cursor:not-allowed}
+.auth-btn.alt{background:#fff;color:#064e3b;border:1px solid #064e3b}.auth-btn.alt:hover:not(:disabled){background:#ecfdf5}
+.auth-btn.exit{width:100%;background:#800020;margin-top:8px}.auth-btn.exit:hover{background:#a00028}
+.auth-links{display:flex;flex-direction:column;align-items:center;gap:6px;margin:12px 0 2px}
+.auth-link{color:#064e3b;font-size:12.5px;text-decoration:underline}.auth-link.small{font-size:11.5px;color:#64748b}
+body.auth-locked{overflow:hidden}
+.sideuser{margin-top:8px;font-size:11px;letter-spacing:0;font-weight:700;color:#cbd5e1;text-transform:none}
+.ucolor{color:#fff!important;border-color:transparent!important}
+.ucolor:disabled{opacity:.6}
+.accessbox{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:14px;padding:6px 14px;background:#fff;border:1px solid #d9e2ec;border-radius:6px;font-size:12.5px}
+.accessbox b{color:#0f172a}.accessbox .acc-date{border:1px solid #94a3b8;border-radius:3px;padding:2px 8px;font-size:14px;min-width:84px;text-align:center;background:#f8fafc}
+.accessbox .acc-state.ok{color:#15803d}.accessbox .acc-state.none{color:#64748b}
+
+/* ============ v0.8.37 — Hakkında (masaüstü animasyonlu başlık bandı) ============ */
+.about-wrap{max-width:1040px;margin:4px auto 22px}
+.about-card{background:#fff;border:1px solid #d9e2ec;border-radius:22px;padding:16px 16px 18px;box-shadow:3px 4px 0 #dfe6ef}
+.about-hero{position:relative;display:flex;align-items:center;min-height:168px;border-radius:18px;background:var(--sb);color:#fff;overflow:hidden;padding:18px 150px 18px max(28px,4.5%)}
+.about-fx{position:absolute;inset:0;width:100%;height:100%;z-index:0;pointer-events:none}
+.about-stripe{position:absolute;left:1px;top:18px;bottom:18px;width:5px;background:#10b981;z-index:2}
+.about-htext{position:relative;z-index:2;display:flex;flex-direction:column;gap:7px}
+.about-over{font-size:12px;font-weight:700;color:#86efac;letter-spacing:.3px}
+.about-h1{margin:0;font-size:clamp(24px,3.4vw,35px);font-weight:800;line-height:1.15;color:#fff;letter-spacing:0}
+.about-sub{font-size:12.5px;color:#d6e4f4;line-height:1.35}
+.about-badge{position:absolute;z-index:2;width:76px;height:76px;border-radius:50%;border:1.4px solid #10b981;display:flex;align-items:center;justify-content:center;box-sizing:border-box}
+.about-badge img{width:56px;height:56px;display:block}
+.about-badge.b1{right:42px;top:8px;background:#2a3446;background:color-mix(in srgb,#fff 17%,var(--sb))}
+.about-badge.b2{right:9px;top:67px;background:#222b3d;background:color-mix(in srgb,#fff 11%,var(--sb))}
+.about-body{margin:16px 14px 0;text-align:center;color:#334155;font-size:14.5px;line-height:1.7}
+.about-body p{margin:0 0 12px}
+.about-tiles{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:14px 0 0}
+.about-tile{position:relative;background:#f3f6fa;border:1px solid #e2e8f0;border-radius:10px;padding:9px 14px 9px 18px;text-align:center}
+.about-tile:before{content:"";position:absolute;left:1px;top:9px;bottom:9px;width:3px;background:var(--ta);border-radius:2px}
+.about-tile b{display:block;font-size:12px;color:var(--ta);margin-bottom:3px;letter-spacing:.3px}
+.about-tile span{font-size:12px;color:#334155;line-height:1.5}
+.about-foot{margin-top:18px;padding-top:14px;border-top:1px solid #e2e8f0;display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;justify-content:space-between}
+.about-brand{font-weight:700;font-size:11.5px;color:#607da6;line-height:1.5}.about-brand small{display:block;font-weight:400;font-size:10.5px;color:#8a9dbb}
+.about-pills{display:flex;gap:9px;flex-wrap:wrap}
+.about-pill{display:inline-flex;align-items:center;gap:6px;padding:6px 15px;border-radius:15px;font-weight:700;font-size:12px;text-decoration:none;background:var(--pf);color:var(--pc)!important}
+.about-pill:hover{filter:brightness(.93)}
+@media(max-width:700px){
+  .about-hero{padding:18px 18px 18px 26px;min-height:150px}
+  .about-badge{display:none}
+  .about-tiles{grid-template-columns:1fr}
+  .about-body{font-size:14px;margin:14px 4px 0}
+}
+input.auth-input{background:#f8fafc;border:1px solid #cbd5e1;border-radius:4px;padding:9px 10px}

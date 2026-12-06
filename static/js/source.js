@@ -3,7 +3,7 @@
    Veri kaynağı: Google Drive (OAuth, salt okunur) + yerel önbellek (IndexedDB)
    + "Dosyadan aç" yedeği + cihaz seçimi. Sunucu yoktur; veritabanı tarayıcıda açılır.
    ============================================================================ */
-const CFG = Object.assign({ CLIENT_ID: '', EMAIL: '', FILE_NAME: 'kiramen_katibin.db', POLL_SECONDS: 30 }, window.MEKSOFT_CONFIG || {});
+const CFG = Object.assign({ CLIENT_ID: '', EMAIL: '', FILE_NAME: 'kiramen_katibin.db', AUTH_FILE_NAME: 'kullanici_ayar.json', POLL_SECONDS: 30 }, window.MEKSOFT_CONFIG || {});
 const LS = {
   get(k, d = null) { try { const v = localStorage.getItem('meksoft_' + k); return v === null ? d : v; } catch (e) { return d; } },
   set(k, v) { try { localStorage.setItem('meksoft_' + k, v); } catch (e) { } },
@@ -53,9 +53,15 @@ const Source = {
     });
   },
   async getToken(interactive = false) {
-    if (this.token && Date.now() < this.tokenExp) return this.token;
-    try { return await this.requestToken('none'); }
-    catch (e) { if (!interactive) { const err = new Error('AUTH'); err.auth = true; throw err; } return this.requestToken(''); }
+    const valid = () => this.token && Date.now() < this.tokenExp;
+    if (valid()) return this.token;
+    // Aynı anda birden fazla belirteç isteği (veritabanı + kullanıcı dosyası) birbirinin geri çağrısını ezmesin diye sıraya girer.
+    while (this._tokP) { try { await this._tokP; } catch (e) { } if (valid()) return this.token; }
+    this._tokP = (async () => {
+      try { return await this.requestToken('none'); }
+      catch (e) { if (!interactive) { const err = new Error('AUTH'); err.auth = true; throw err; } return this.requestToken(''); }
+    })();
+    try { return await this._tokP; } finally { this._tokP = null; }
   },
   async gfetch(url, interactive = false) {
     const go = async () => fetch(url, { headers: { Authorization: 'Bearer ' + await this.getToken(interactive) } });
@@ -68,12 +74,24 @@ const Source = {
   /* ---------- Drive dosyası ---------- */
   async findFile(interactive) {
     const id = LS.get('file_id');
-    const fields = 'id,name,modifiedTime,md5Checksum,size';
+    const fields = 'id,name,modifiedTime,md5Checksum,size,parents';
     if (id) { try { return await (await this.gfetch(`https://www.googleapis.com/drive/v3/files/${id}?fields=${fields}&supportsAllDrives=true`, interactive)).json(); } catch (e) { if (e.auth) throw e; LS.del('file_id'); } }
     const q = encodeURIComponent(`name='${CFG.FILE_NAME.replace(/'/g, "\\'")}' and trashed=false`);
     const j = await (await this.gfetch(`https://www.googleapis.com/drive/v3/files?q=${q}&orderBy=modifiedTime%20desc&pageSize=10&fields=files(${fields})&supportsAllDrives=true&includeItemsFromAllDrives=true`, interactive)).json();
     if (!j.files || !j.files.length) throw new Error(`Google Drive'da "${CFG.FILE_NAME}" dosyası bulunamadı. Masaüstü programında "Web'e Gönder" ile dosyayı Drive klasörüne gönderin ve Drive eşitlemesinin bitmesini bekleyin.`);
     LS.set('file_id', j.files[0].id); return j.files[0];
+  },
+  /** Masaüstündeki "Web'e Gönder"in veritabanının YANINA yazdığı kullanici_ayar.json'u (aynı Drive klasörü) bulup metin olarak indirir.
+   *  Döner: { text, meta } (unchanged(meta) doğruysa text: null). Dosya yoksa / erişilemezse hata fırlatır (e.auth: Google oturumu gerekli). */
+  async fetchAuthText(interactive, unchanged) {
+    const name = CFG.AUTH_FILE_NAME, db = await this.findFile(interactive);
+    const parent = db.parents && db.parents[0];
+    const q = encodeURIComponent(`name='${name.replace(/'/g, "\\'")}' and trashed=false` + (parent ? ` and '${parent}' in parents` : ''));
+    const j = await (await this.gfetch(`https://www.googleapis.com/drive/v3/files?q=${q}&orderBy=modifiedTime%20desc&pageSize=1&fields=files(id,name,modifiedTime,md5Checksum)&supportsAllDrives=true&includeItemsFromAllDrives=true`, interactive)).json();
+    if (!j.files || !j.files.length) throw new Error(`Google Drive'da "${name}" dosyası bulunamadı. Masaüstü programı güncel sürümle çalışırken "Web'e Gönder"e basın ve Drive eşitlemesinin bitmesini bekleyin.`);
+    const meta = j.files[0];
+    if (unchanged && unchanged(meta)) return { meta, text: null };   // aynı sürüm zaten yüklü: yeniden indirme
+    return { meta, text: await (await this.gfetch(`https://www.googleapis.com/drive/v3/files/${meta.id}?alt=media&supportsAllDrives=true`, interactive)).text() };
   },
   async download(meta, interactive) {
     const r = await this.gfetch(`https://www.googleapis.com/drive/v3/files/${meta.id}?alt=media&supportsAllDrives=true`, interactive);

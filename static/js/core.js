@@ -48,7 +48,7 @@ function toast(msg, ms = 2600) { const t = h('div', { class: 'toast' }, msg); do
 
 /* ---------- API ve önbellek ---------- */
 const App = {
-  filterMode: false, cache: new Map(), meta: null, syncStamp: null, current: null,
+  filterMode: false, cleanups: [], cache: new Map(), meta: null, syncStamp: null, current: null,
   async api(url) { return LocalApi.api(url); },
   isMobile() { return document.body.classList.contains('mobile'); },
   async cached(url) {
@@ -445,7 +445,7 @@ class DataTable {
     if (items.length) items.push('-');
     items.push({ label: 'Seçili satırları panoya kopyala', onClick: () => this.copySelected() });
     items.push({ label: 'Tüm satırları seç (Ctrl+A)', onClick: () => this.selectAll() });
-    items.push({ label: 'Tablodaki satırları CSV olarak indir', onClick: () => this.exportCSV() });
+    items.push({ label: 'Tablodaki satırları Excel olarak indir', onClick: () => this.exportExcel() });
     if (this.filters.size) items.push({ label: 'Sütun filtrelerini temizle', onClick: () => this.clearFilters() });
     return items;
   }
@@ -462,11 +462,28 @@ class DataTable {
     });
   }
   totalCells() { return this.o.totalRow && this.view.length ? this.o.totalRow(this.view) : null; }
-  exportCSV(name = 'tablo.csv') {
-    const m = this.matrix(this.view); const rows = m.rows; const t = this.totalCells();
-    if (t) rows.push(m.vc.map(c => t[c.key] ?? ''));
-    downloadText(name, toCSV(m.headers, rows));
+  /** Tablodaki (filtrelenmiş/sıralanmış) satırları gerçek Excel (.xlsx) dosyası olarak indirir. */
+  exportExcel(name = 'tablo.xlsx') {
+    const m = this.matrix(this.view), t = this.totalCells();
+    const strictNum = /^[-+]?(\d{1,3}(\.\d{3})+|\d+)(,\d+)?$/;
+    // Sayı sütunu: tür 'num' ise veya sağa hizalı ve tüm dolu hücreler sayı ise (baştaki sıfırlı kodlar metin kalır).
+    const isNumCol = (c, i) => c.type === 'num' || (c.align === 'r' && m.rows.some(r => r[i] !== '') && m.rows.every(r => r[i] === '' || (strictNum.test(r[i]) && !/^[-+]?0\d/.test(r[i]))));
+    const numCols = m.vc.map(isNumCol);
+    const toNum = (txt, i) => {
+      const s = String(txt ?? '').trim(); if (s === '') return '';
+      if (!numCols[i] || !strictNum.test(s.replace(/\s*(TL|USD|EURO|EUR|₺|\$|€)\s*$/i, ''))) return s;
+      const clean = s.replace(/\s*(TL|USD|EURO|EUR|₺|\$|€)\s*$/i, '');
+      const dec = (clean.split(',')[1] || '').length, v = num(clean);
+      return { v, f: dec === 0 ? 'int' : (dec <= 2 ? 'dec2' : 'dec') };
+    };
+    const rows = this.view.map((r, ri) => m.vc.map((c, i) => {
+      if (c.type === 'date') { const raw = String(this.cellVal(r, c) ?? ''); if (parseIso(raw)) return { d: raw.slice(0, 10) }; }
+      return toNum(m.rows[ri][i], i);
+    }));
+    const totals = t ? [m.vc.map((c, i) => { const v = t[c.key]; if (v == null || v === '') return ''; return numCols[i] ? toNum(String(v), i) : String(v); })] : [];
+    return Xlsx.download(name, { headers: m.headers, rows, totals, aligns: m.aligns }).catch(e => { console.error(e); toast('Excel dosyası oluşturulamadı: ' + (e.message || e)); });
   }
+  exportCSV(name = 'tablo.xlsx') { return this.exportExcel(name); }   // eski çağrılar için uyumluluk
   printData() {
     const m = this.matrix(this.view); const t = this.totalCells();
     return { headers: m.headers.map((l, i) => ({ label: l, align: m.aligns[i] })), rows: m.rows, totals: t ? [m.vc.map(c => t[c.key] ?? '')] : [] };

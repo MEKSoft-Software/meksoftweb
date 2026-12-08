@@ -39,7 +39,7 @@ function txDetailWindow(kind, title, rows) {
   const t = new DataTable({
     rows, rowId: r => r.id, numbering: true, columns: txColumns(fields), theme: kind === 'income' ? 'income' : 'exp', defaultSort: { key: 'date', dir: -1 },
     totalRow: v => ({ date: 'TOPLAM', amount_tl: fmt(sum(v, r => r.tl)), amount_usd: fmt(sum(v, r => r.usd)), amount_eur: fmt(sum(v, r => r.eur)) }), showTotal: () => true,
-    onSelect: s => App.setSelection(selSummaryOf(s)), onDblClick: r => openTxDetail(kind, r, fields), onContext: () => roMenu(['Düzenle', 'Sil']),
+    onSelect: s => App.setSelection(selSummaryOf(s)), onDblClick: r => openTxDetail(kind, r, fields), onContext: (rows, e, r) => Edit.txMenu(kind, r),
   });
   const w = Win.open({ title, width: 1200, height: 660, body: t.host, foot: [h('button', { class: 'btn', onclick: () => t.exportExcel('detay.xlsx') }, 'Excel'), h('button', { class: 'btn dark', onclick: () => t.print(title, '') }, 'PDF'), h('span', { class: 'mid' }), h('button', { class: 'btn', onclick: () => w.close() }, 'Kapat')] });
 }
@@ -167,7 +167,7 @@ function instrumentTracking(p, kind, incRows, expRows) {
       {key:'usd',label:'TUTAR(USD)',type:'num',align:'r',width:100,fmt:r=>r.usd?fmt(r.usd):''},
       {key:'eur',label:'TUTAR(EURO)',type:'num',align:'r',width:105,fmt:r=>r.eur?fmt(r.eur):''},
       {key:'description',label:'Açıklama',width:280}],
-      onSelect:sel=>App.setSelection(selSummaryOf(sel)),onDblClick:detail,onContext:()=>roMenu(['Düzenle','Sil'])});
+      onSelect:sel=>App.setSelection(selSummaryOf(sel)),onDblClick:detail,onContext:(rows,e,r)=>Edit.on()?[{label:'Ayrıntı (çift tık)',onClick:()=>detail(r)},'-',{label:'Durum Değiştir',onClick:Edit.guard(()=>Edit.instrumentStatus(r,name))},{label:'Hatırlatma Oluştur',onClick:Edit.guard(()=>Edit.instrumentReminder(r,name))},'-',...Edit.txMenu(r.table,r)]:roMenu(['Düzenle','Sil'])});
     tableHost.replaceChildren(T.host);
     summary.textContent=`Listelenen: ${view.length} ${name.toLowerCase()} · TL ${fmt(sum(view,r=>r.tl))}${sum(view,r=>r.usd)?' · USD '+fmt(sum(view,r=>r.usd)):''}${sum(view,r=>r.eur)?' · EURO '+fmt(sum(view,r=>r.eur)):''}  |  Satıra çift tıklayın: tespit ayrıntısı · “?” no tahmini`;
   }
@@ -178,7 +178,8 @@ function instrumentTracking(p, kind, incRows, expRows) {
       `Kişi / Keşideci: ${r.person||'—'}`,`İlçe / Şahıs / Görev: ${r.place||'—'}`,`Kayıt türü: ${r.table==='income'?'Gelir':'Gider'}`,
       `Bütçe kalem sınıfı: ${r.budget_class||'—'}`,`Kaynak: ${r.source||'—'}`,`Tutar: TL ${fmt(r.tl)}${r.usd?' · USD '+fmt(r.usd):''}${r.eur?' · EURO '+fmt(r.eur):''}`,
       `Kayıt no: ${r.id}`,`Açıklama: ${r.description||'—'}`].map(x=>h('div',{},x)));
-    Win.open({title:name+' Ayrıntısı',width:650,height:530,body});
+    let dw;const foot=Edit.on()?[h('button',{class:'btn',onclick:()=>{dw.close();Edit.instrumentStatus(r,name);}},'Durum Değiştir'),h('button',{class:'btn',onclick:()=>{dw.close();Edit.instrumentReminder(r,name);}},'Hatırlatma Oluştur'),h('button',{class:'btn',onclick:()=>{dw.close();Edit.editTxById(r.table,r.id);}},'Düzenle'),h('span',{class:'mid'}),h('button',{class:'btn',onclick:()=>dw.close()},'Kapat')]:undefined;
+    dw=Win.open({title:name+' Ayrıntısı',width:650,height:530,body,foot});
   }
   const chartBtn=h('button',{class:'btn donut',onclick:()=>{
     const source=(view.length?view:all).filter(r=>r.due_iso&&(r.direction==='Alınan'?['Bekliyor','Bankada'].includes(r.status):r.status==='Verildi'));
@@ -190,7 +191,9 @@ function instrumentTracking(p, kind, incRows, expRows) {
   const pdf=h('button',{class:'btn dark',onclick:()=>T&&T.print(name+' Takip',summary.textContent)},'PDF Yazdır');
   const csv=h('button',{class:'btn',onclick:()=>T&&T.exportExcel(name+'Takip.xlsx')},'Excel');
   const readNote=h('span',{class:'note'},'Web sürümü salt okunur: durum değiştirme ve hatırlatma oluşturma masaüstünde yapılır.');
-  const top=h('div',{class:'titlebar instrument-toolbar'},h('b',{},name+' Takip'),chartBtn,csv,pdf,readNote);
+  const one=()=>(T&&T.getSelected()[0])||null;
+  const top=h('div',{class:'titlebar instrument-toolbar'},h('b',{},name+' Takip'),chartBtn,csv,pdf,
+    ...(Edit.on()?[Edit.toolBtn('Durum Değiştir',r=>Edit.instrumentStatus(r,name),{cls:'save',needsSel:one}),Edit.toolBtn('Hatırlatma Oluştur',r=>Edit.instrumentReminder(r,name),{needsSel:one}),Edit.toolBtn('Düzenle',r=>Edit.editTxById(r.table,r.id),{needsSel:one}),Edit.toolBtn('Sil',r=>Edit.deleteTx(r.table,Edit.rawRow(r.table,r.id)),{cls:'danger',needsSel:one})]:[readNote]));
   trackingShell(p,[],h('div',{class:'instrument-content',style:{display:'flex',flexDirection:'column',flex:1,minHeight:0,gap:'4px'}},cardRow,filters,top,summary,tableHost));
   [direction,status,extra,search].forEach(x=>x.addEventListener('input',draw));[direction,status,extra].forEach(x=>x.addEventListener('change',draw));draw();
 }
@@ -267,7 +270,7 @@ function financialTab(p, inc, exp) {
       columns: [{ key: 'date', label: 'TARİH', type: 'date', width: 96, get: x => x.date_iso, fmt: x => dd(x.date_iso) }, { key: 'kind', label: 'TÜR', width: 70 }, { key: 'source', label: 'KAYNAK', width: 110 }, { key: 'type', label: 'TİP', width: 90 }, { key: 'infak_type', label: 'İNFAK / GİDER TİPİ', width: 150, get: x => x.infak_type || x.expense_type1 || '' }, { key: 'person_name', label: 'KİŞİ', width: 150 }, { key: 'description', label: 'AÇIKLAMA', width: 260 },
         { key: 'tl', label: 'TL', type: 'num', align: 'r', width: 110, get: x => x.rtl, fmt: x => fmtOpt(x.rtl) }, { key: 'usd', label: 'USD', type: 'num', align: 'r', width: 95, get: x => x.rusd, fmt: x => fmtOpt(x.rusd) }, { key: 'eur', label: 'EURO', type: 'num', align: 'r', width: 95, get: x => x.reur, fmt: x => fmtOpt(x.reur) }],
       totalRow: v => ({ date: 'NET', tl: fmt(sum(v, x => x.kind === 'Gelir' ? x.rtl : -x.rtl)), usd: fmt(sum(v, x => x.kind === 'Gelir' ? x.rusd : -x.rusd)), eur: fmt(sum(v, x => x.kind === 'Gelir' ? x.reur : -x.reur)) }), showTotal: () => true,
-      onDblClick: x => openTxDetail(x.kind === 'Gelir' ? 'income' : 'expense', x, x.kind === 'Gelir' ? App.meta.income_fields : App.meta.expense_fields), onContext: () => roMenu(['Düzenle', 'Sil']),
+      onDblClick: x => openTxDetail(x.kind === 'Gelir' ? 'income' : 'expense', x, x.kind === 'Gelir' ? App.meta.income_fields : App.meta.expense_fields), onContext: (rows, e, x) => Edit.txMenu(null, x),
     });
     const [y, mm] = r.month.split('-'); const w = Win.open({ title: `Ay Hareketleri - ${y} ${MONTHS[+mm - 1]}`, width: 1200, height: 640, body: tb.host, foot: [h('button', { class: 'btn', onclick: () => tb.exportExcel('ay_hareketleri.xlsx') }, 'Excel'), h('button', { class: 'btn dark', onclick: () => tb.print('Ay Hareketleri', `${y} ${MONTHS[+mm - 1]}`) }, 'PDF'), h('span', { class: 'mid' }), h('button', { class: 'btn', onclick: () => w.close() }, 'Kapat')] });
   }
@@ -375,7 +378,7 @@ function categoryTracking(p, rows) {
   const t = new DataTable({
     rows: [], rowId: r => r.id, numbering: true, theme: 'income', columns: incomeTxCols(), defaultSort: { key: 'date', dir: -1 },
     totalRow: v => ({ date: 'GENEL TOPLAM', amount_tl: fmt(sum(v, r => r.tl)), amount_usd: fmt(sum(v, r => r.usd)), amount_eur: fmt(sum(v, r => r.eur)) }), showTotal: () => true,
-    onSelect: s => { App.setSelection(selSummaryOf(s)); }, onDblClick: r => openTxDetail('income', r, App.meta.income_fields), onContext: () => roMenu(['Düzenle', 'Sil']),
+    onSelect: s => { App.setSelection(selSummaryOf(s)); }, onDblClick: r => openTxDetail('income', r, App.meta.income_fields), onContext: (rows, e, r) => Edit.txMenu('income', r),
   });
   const info = h('div', { class: 'summary', style: { textAlign: 'left', color: '#16803c' } });
   const inCat = () => rows.filter(r => cat.selected.has(String(r.district_person_task || '').trim()));
@@ -640,7 +643,7 @@ function resmiTracking(p, rows) {
         rows: base, wide: true, rowId: r => r.id, numbering: true, theme: 'income', defaultSort: { key: 'date', dir: -1 },
         columns: [{ key: 'date', label: 'TARİH', type: 'date', width: 96, get: r => r.date_iso, fmt: r => dd(r.date_iso) }, { key: 'source', label: 'GELDİĞİ KAYNAK', width: 140, get: r => nz(r.source) }, { key: 'type', label: 'TİP', width: 90 }, { key: 'person_name', label: 'AD, SOYAD', width: 190, get: r => nz(r.person_name) }, { key: 'infak_type', label: 'İNFAK TÜRÜ', width: 140 }, { key: 'tl', label: 'TL', type: 'num', align: 'r', width: 120, fmt: r => fmt(r.tl) }, { key: 'usd', label: 'USD', type: 'num', align: 'r', width: 100, fmt: r => fmt(r.usd) }, { key: 'eur', label: 'EURO', type: 'num', align: 'r', width: 100, fmt: r => fmt(r.eur) }],
         totalRow: v => ({ source: 'GENEL TOPLAM', person_name: `${v.length} kayıt`, tl: fmt(sum(v, r => r.tl)), usd: fmt(sum(v, r => r.usd)), eur: fmt(sum(v, r => r.eur)) }), showTotal: () => true,
-        onSelect: s => App.setSelection(selSummaryOf(s)), onDblClick: r => openTxDetail('income', r, App.meta.income_fields), onContext: () => roMenu(['Düzenle', 'Sil']),
+        onSelect: s => App.setSelection(selSummaryOf(s)), onDblClick: r => openTxDetail('income', r, App.meta.income_fields), onContext: (rows, e, r) => Edit.txMenu('income', r),
       });
     }
     holder.replaceChildren(T.host);

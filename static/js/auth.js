@@ -51,9 +51,38 @@ const Auth = (() => {
       users[k] = { name: String(v.name || k), role: v.role === 'admin' ? 'admin' : 'user', salt: v.salt, iterations: Number(v.iterations) || DEFAULT_ITER, hash: v.hash, created: String(v.created || '') };
     }
     if (!Object.keys(users).length) throw new Error('Bu dosyada tanımlı kullanıcı yok. Önce masaüstü programı açıp ilk kurulumda yönetici hesabını oluşturun.');
-    data = { users, access_until: String(j.user_access_until || '').trim(), file: fileName || 'kullanici_ayar.json', loaded: new Date().toISOString() };
+    let access = String(j.user_access_until || '').trim();
+    // Web'de MEKSOFTDATA'nın yaptığı, henüz masaüstüne işlenmemiş kullanıcı değişiklikleri dosyanın üzerine uygulanır.
+    for (const op of (typeof Writer !== 'undefined' && Writer.userOps ? Writer.userOps() : [])) { if (op.kind === 'user_access_until') access = String(op.value || '').trim(); else applyUserOp(users, op); }
+    data = { users, access_until: access, file: fileName || 'kullanici_ayar.json', loaded: new Date().toISOString() };
     writeJson('auth_users', data);
     return data;
+  }
+
+  /* ---------- MEKSOFTDATA: kullanıcı işlemleri (ekle / sil / parola) ---------- */
+  const SUPER_KEY = 'meksoftdata';
+  /** Kullanıcı tablosuna bir günlük işlemini uygular (saf işlev; Writer günlüğündeki user_* işlemleri). */
+  function applyUserOp(users, op) {
+    const key = keyOf(op.name);
+    if (op.kind === 'user_add') users[key] = { name: String(op.name), role: op.role === 'admin' ? 'admin' : 'user', salt: op.salt, iterations: Number(op.iterations) || DEFAULT_ITER, hash: op.hash, created: op.created || '' };
+    else if (op.kind === 'user_set_password' && users[key]) Object.assign(users[key], { salt: op.salt, iterations: Number(op.iterations) || DEFAULT_ITER, hash: op.hash });
+    else if (op.kind === 'user_delete') delete users[key];
+  }
+  /** Yeni bir parola için tuz + PBKDF2 özeti üretir (masaüstü AuthStore ile aynı biçim). */
+  async function makeCredential(secret) {
+    const salt = bytesToHex(crypto.getRandomValues(new Uint8Array(16)));
+    return { salt, iterations: DEFAULT_ITER, hash: await pbkdf2(secret, salt, DEFAULT_ITER) };
+  }
+  /** Oturumdaki kullanıcının parolasını doğrular. */
+  async function verifyCurrent(secret) {
+    const rec = user && data && data.users[user.key]; if (!rec) return false;
+    return sameHex(await pbkdf2(secret || '', rec.salt, rec.iterations), rec.hash);
+  }
+  /** İşlemi bu cihazdaki kullanıcı tablosuna da hemen yansıtır (Writer çağırır). */
+  function applyLocalUserOp(op) {
+    if (!data) return;
+    if (op.kind === 'user_access_until') data.access_until = String(op.value || '').trim(); else applyUserOp(data.users, op);
+    writeJson('auth_users', data);
   }
 
   /* ---------- hatalı deneme / bekleme (masaüstüyle aynı) ---------- */
@@ -82,8 +111,8 @@ const Auth = (() => {
   /* ---------- son giriş tarihi (yönetici dışı kullanıcılar) ---------- */
   const accessUntil = () => (data && data.access_until) || '';
   function parseAccessDate(text) { const m = /^(\d{2})\.(\d{2})\.(\d{4})$/.exec(String(text || '').trim()); if (!m) return null; const d = new Date(+m[3], +m[2] - 1, +m[1]); return d.getFullYear() === +m[3] && d.getMonth() === +m[2] - 1 && d.getDate() === +m[1] ? d : null; }
-  function accessExpired(role) {
-    const limit = accessUntil(); if (role === 'admin' || !limit) return false;
+  function accessExpired(role, name) {
+    const limit = accessUntil(); if (role === 'admin' || String(name || '').trim().toLowerCase() === 'meksoftdata' || !limit) return false;
     const last = parseAccessDate(limit); if (!last) return true;          // bozuk kayıt: güvenli tarafta kal
     const t = new Date(); return new Date(t.getFullYear(), t.getMonth(), t.getDate()) > last;
   }
@@ -221,7 +250,7 @@ const Auth = (() => {
       let res; try { res = await login(name, pwIn.value); } catch (e) { btn.disabled = false; setMsg(e.message || 'Doğrulama yapılamadı.'); return; }
       const [status, info, k] = res;
       if (status === 'ok') {
-        if (accessExpired(info.role)) { pwIn.value = ''; btn.disabled = false; setMsg('Programın kullanım süresi sona erdi !\nLütfen yöneticinize başvurun.', 'center'); return; }
+        if (accessExpired(info.role, info.name)) { pwIn.value = ''; btn.disabled = false; setMsg('Programın kullanım süresi sona erdi !\nLütfen yöneticinize başvurun.', 'center'); return; }
         LS.set('auth_last_user', info.name); locked = false; setUser(k); unmount(); startIdle();
         const cb = onAuthed; onAuthed = null; cb && cb(user); return;
       }
@@ -291,7 +320,7 @@ const Auth = (() => {
     // Drive'dan güncel kullanıcı dosyası: kayıtlı kullanıcı varsa arka planda (giriş ekranı beklemez), yoksa kısa süre beklenir.
     if (hasUsers()) refreshDrive({ timeout: 15000 }); else if (driveReady()) await refreshDrive({ timeout: 8000 });
     const s = readSession();
-    if (s && data && data.users[s.key] && Date.now() - s.t < IDLE_MS && !accessExpired(data.users[s.key].role)) { setUser(s.key); startIdle(); return user; }
+    if (s && data && data.users[s.key] && Date.now() - s.t < IDLE_MS && !accessExpired(data.users[s.key].role, data.users[s.key].name)) { setUser(s.key); startIdle(); return user; }
     return new Promise(resolve => { onAuthed = resolve; hasUsers() ? showLogin() : showSetup(); });
   }
   async function forget() { data = null; user = null; handle = null; ['auth_users', 'auth_attempts', 'auth_last_user'].forEach(k => LS.del(k)); await IDB.del('auth_handle'); writeSession(null); }
@@ -300,7 +329,9 @@ const Auth = (() => {
     enabled, ensure, lock, refresh, refreshDrive, driveError: () => driveErr, pickFile, forget, MIN_PASSWORD,
     onUser(f) { listeners.push(f); if (user) f(user); },
     get user() { return user; },
-    isAdmin: () => !!(user && user.role === 'admin'),
+    isSuper: () => !!(user && user.key === SUPER_KEY),          // MEKSOFTDATA: yönetici yetkilerinin üstünde, web'de kayıt yazabilen tek kullanıcı
+    isAdmin: () => !!(user && (user.role === 'admin' || user.key === SUPER_KEY)),
+    keyOf, makeCredential, verifyCurrent, applyLocalUserOp,
     isMainAdmin: () => !!(user && user.role === 'admin' && String(user.name || '').trim().toLowerCase() === 'admin'),
     users: () => data ? Object.entries(data.users).sort(([a], [b]) => a < b ? -1 : 1).map(([key, v]) => ({ key, name: v.name, role: v.role, created: v.created })) : [],
     accessUntil, parseAccessDate, fileInfo: () => data ? { file: data.file, loaded: data.loaded } : null,

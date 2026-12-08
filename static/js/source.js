@@ -3,7 +3,9 @@
    Veri kaynağı: Google Drive (OAuth, salt okunur) + yerel önbellek (IndexedDB)
    + "Dosyadan aç" yedeği + cihaz seçimi. Sunucu yoktur; veritabanı tarayıcıda açılır.
    ============================================================================ */
-const CFG = Object.assign({ CLIENT_ID: '', EMAIL: '', FILE_NAME: 'kiramen_katibin.db', AUTH_FILE_NAME: 'kullanici_ayar.json', POLL_SECONDS: 30 }, window.MEKSOFT_CONFIG || {});
+const CFG = Object.assign({ CLIENT_ID: '', EMAIL: '', FILE_NAME: 'kiramen_katibin.db', AUTH_FILE_NAME: 'kullanici_ayar.json', POLL_SECONDS: 30,
+  // MEKSOFTDATA değişiklik dosyası (masaüstüne giden günlük): ad öneki ve Drive yazma izni.
+  CHANGE_FILE_PREFIX: 'meksoft_web_degisiklik_', WRITE_SCOPE: 'https://www.googleapis.com/auth/drive' }, window.MEKSOFT_CONFIG || {});
 const LS = {
   get(k, d = null) { try { const v = localStorage.getItem('meksoft_' + k); return v === null ? d : v; } catch (e) { return d; } },
   set(k, v) { try { localStorage.setItem('meksoft_' + k, v); } catch (e) { } },
@@ -92,6 +94,61 @@ const Source = {
     const meta = j.files[0];
     if (unchanged && unchanged(meta)) return { meta, text: null };   // aynı sürüm zaten yüklü: yeniden indirme
     return { meta, text: await (await this.gfetch(`https://www.googleapis.com/drive/v3/files/${meta.id}?alt=media&supportsAllDrives=true`, interactive)).text() };
+  },
+  /* ---------- Drive'a yazma (yalnızca MEKSOFTDATA "Web'e Gönder") ----------
+     Okuma belirteci (drive.readonly) ile yazma belirteci ayrıdır: yazma izni yalnızca değişiklik gönderilirken istenir. */
+  wToken: null, wTokenExp: 0, wClient: null,
+  async getWriteToken(interactive = false) {
+    const valid = () => this.wToken && Date.now() < this.wTokenExp;
+    if (valid()) return this.wToken;
+    await this.loadGis();
+    const ask = prompt => new Promise((res, rej) => {
+      if (!this.wClient) this.wClient = google.accounts.oauth2.initTokenClient({ client_id: CFG.CLIENT_ID, scope: CFG.WRITE_SCOPE, callback: () => { }, error_callback: () => { } });
+      this.wClient.callback = r => { if (r.error) return rej(new Error(r.error_description || r.error)); this.wToken = r.access_token; this.wTokenExp = Date.now() + (Number(r.expires_in || 3600) - 90) * 1000; LS.set('wconnected', '1'); res(this.wToken); };
+      this.wClient.error_callback = e => rej(new Error((e && (e.message || e.type)) || 'Google yazma izni alınamadı.'));
+      const o = { prompt }; if (CFG.EMAIL) o.hint = CFG.EMAIL; this.wClient.requestAccessToken(o);
+    });
+    if (LS.get('wconnected') === '1') { try { return await ask('none'); } catch (e) { if (!interactive) { const err = new Error('AUTH'); err.auth = true; throw err; } } }
+    else if (!interactive) { const err = new Error('AUTH'); err.auth = true; throw err; }
+    return ask('');
+  },
+  async driveError(r) { let m = ''; try { m = (await r.json()).error.message; } catch (e) { } const err = new Error(`Google Drive hatası (${r.status}) ${m}`.trim()); err.status = r.status; return err; },
+  /** Klasör bağlantısından / kimliğinden klasörü doğrular. Döner: { id, name }. */
+  async folderInfo(input, interactive = false) {
+    const t = String(input || '').trim();
+    const m = /\/folders\/([A-Za-z0-9_-]{10,})/.exec(t) || /[?&]id=([A-Za-z0-9_-]{10,})/.exec(t) || /^([A-Za-z0-9_-]{10,})$/.exec(t);
+    if (!m) throw new Error('Klasör bağlantısı ya da kimliği anlaşılamadı. Drive\'da klasörü açıp adres çubuğundaki bağlantıyı yapıştırın.');
+    const j = await (await this.gfetch(`https://www.googleapis.com/drive/v3/files/${m[1]}?fields=id,name,mimeType&supportsAllDrives=true`, interactive)).json();
+    if (j.mimeType !== 'application/vnd.google-apps.folder') throw new Error('Bu bağlantı bir klasöre ait değil.');
+    return { id: j.id, name: j.name };
+  },
+  /** Değişiklik dosyasını Drive klasörüne yazar (varsa aynı dosyayı günceller). Döner: { id, folderId, name, created }. */
+  async uploadFile({ name, text, folderId, fileId, interactive = true }) {
+    if (!CFG.CLIENT_ID) throw new Error('Google Drive ayarlı değil (config.js içinde CLIENT_ID boş).');
+    await this.getWriteToken(interactive);                                   // izin penceresi kullanıcı tıklamasının hemen ardından açılsın
+    let folder = folderId;
+    if (!folder) { const db = await this.findFile(interactive); folder = db.parents && db.parents[0]; }
+    if (!folder) throw new Error('Veritabanı dosyasının klasörü belirlenemedi. "Drive Klasörünü Seç / Değiştir" ile klasör girin.');
+    const wf = async (url, opt) => {
+      const go = async () => fetch(url, { ...opt, headers: { ...(opt.headers || {}), Authorization: 'Bearer ' + await this.getWriteToken(interactive) } });
+      let r = await go(); if (r.status === 401) { this.wToken = null; r = await go(); } return r;
+    };
+    const fields = 'id,name,parents,modifiedTime';
+    const patch = async id => wf(`https://www.googleapis.com/upload/drive/v3/files/${id}?uploadType=media&supportsAllDrives=true&fields=${fields}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json; charset=UTF-8' }, body: text });
+    let id = fileId || null;
+    if (!id) {                                                               // klasörde aynı adlı dosya var mı?
+      try {
+        const q = encodeURIComponent(`name='${name.replace(/'/g, "\\'")}' and '${folder}' in parents and trashed=false`);
+        const j = await (await this.gfetch(`https://www.googleapis.com/drive/v3/files?q=${q}&pageSize=1&fields=files(id)&supportsAllDrives=true&includeItemsFromAllDrives=true`, interactive)).json();
+        if (j.files && j.files.length) id = j.files[0].id;
+      } catch (e) { /* aramak şart değil; oluşturmayı dene */ }
+    }
+    if (id) { const r = await patch(id); if (r.ok) { const j = await r.json(); return { id: j.id, folderId: folder, name, created: false }; } if (r.status !== 404) throw await this.driveError(r); }
+    const b = 'meksoft' + Math.random().toString(16).slice(2);
+    const body = `--${b}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify({ name, parents: [folder], mimeType: 'application/json' })}\r\n--${b}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${text}\r\n--${b}--`;
+    const r = await wf(`https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true&fields=${fields}`, { method: 'POST', headers: { 'Content-Type': 'multipart/related; boundary=' + b }, body });
+    if (!r.ok) throw await this.driveError(r);
+    const j = await r.json(); return { id: j.id, folderId: folder, name, created: true };
   },
   async download(meta, interactive) {
     const r = await this.gfetch(`https://www.googleapis.com/drive/v3/files/${meta.id}?alt=media&supportsAllDrives=true`, interactive);
@@ -186,6 +243,6 @@ const Source = {
   },
   async signOut() {
     try { if (this.token && window.google) google.accounts.oauth2.revoke(this.token, () => { }); } catch (e) { }
-    this.token = null; LS.del('connected'); LS.del('file_id'); await this.forgetLocal(); await IDB.del('db'); clearInterval(this.timer);
+    this.token = null; this.wToken = null; LS.del('connected'); LS.del('wconnected'); LS.del('file_id'); await this.forgetLocal(); await IDB.del('db'); clearInterval(this.timer);
   },
 };

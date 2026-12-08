@@ -161,8 +161,8 @@ const LocalApi = (() => {
     }
     let recent = [];
     if (hasTable('income') && hasTable('expense')) {
-      recent = all(`SELECT date,'Gelir' kind,description,amount_tl,amount_usd,amount_eur FROM income
-        UNION ALL SELECT date,'Gider',description,amount_tl,amount_usd,amount_eur FROM expense
+      recent = all(`SELECT id,date,'Gelir' kind,description,amount_tl,amount_usd,amount_eur FROM income
+        UNION ALL SELECT id,date,'Gider',description,amount_tl,amount_usd,amount_eur FROM expense
         ORDER BY date DESC LIMIT 70`);
       for (const r of recent) { r.date_iso = isoOrRaw(r.date); r.tl = num(r.amount_tl); r.usd = num(r.amount_usd); r.eur = num(r.amount_eur); }
     }
@@ -266,7 +266,7 @@ const LocalApi = (() => {
       if (!hasTable(table) || !columns(table).includes('account_id')) continue;
       keys.forEach((k, i) => { tot[i] = Number(scalar(`SELECT COALESCE(SUM(${reportAmountExpr(k)}),0) FROM "${table}" WHERE account_id=?`, [id]) || 0); });
       for (const r of all(`SELECT * FROM "${table}" WHERE account_id=? ORDER BY date DESC,id DESC`, [id]))
-        entries.push({ date: isoOrRaw(r.date), direction: kind, description: r.description || '', person_name: r.person_name || '',
+        entries.push({ transaction_table: table, transaction_id: r.id, date: isoOrRaw(r.date), direction: kind, description: r.description || '', person_name: r.person_name || '',
           tl: sign * num(r.amount_tl), usd: sign * num(r.amount_usd), eur: sign * num(r.amount_eur) });
     }
     entries.sort((a, b) => -cmpStr(pyStr(a.date), pyStr(b.date)));
@@ -389,7 +389,7 @@ const LocalApi = (() => {
     const [year, month] = parsePeriod(period); period = `${pad(year, 4)}-${pad(month)}`;
     const att = loadAttendance().filter(a => a.employee_id === parseInt(employee_id, 10) && pyStr(a.work_date).slice(0, 7) === period);
     att.sort((a, b) => cmpStr(pyStr(a.work_date), pyStr(b.work_date)));
-    const rows = att.map(a => ({ date: a.work_date, entry: a.entry_time, exit: a.exit_time, break: toInt(a.break_minutes), minutes: a.worked_minutes,
+    const rows = att.map(a => ({ id: a.id, employee_id: a.employee_id, date: a.work_date, entry: a.entry_time, exit: a.exit_time, break: toInt(a.break_minutes), minutes: a.worked_minutes,
       hours: personnelHours(a.worked_minutes), note: a.note || '', holiday: a.holiday_overtime, leave: a.leave_day, annual: a.annual_leave }));
     return { rows, reference_minutes: personnelTarget(target ? parseInt(target, 10) : null) * 60 };
   };
@@ -547,12 +547,59 @@ const LocalApi = (() => {
     return { rows };
   };
 
+  /** Masaüstü _budget_categories karşılığı: işlem tablosundaki Bütçe Kalem Sınıfları + özel sınıflar. */
+  function budgetCategories(direction) {
+    const found = {}, add = v => { const label = pyStr(v).trim(), key = budgetCategoryKey(label); if (key && !(key in found)) found[key] = label; };
+    try { for (const r of all(`SELECT DISTINCT "budget_class" AS c FROM "${direction}" WHERE TRIM(COALESCE("budget_class", '')) <> ''`)) add(r.c); } catch (e) { /* tablo yok */ }
+    if (hasTable('budget_classes')) for (const r of all('SELECT category FROM budget_classes WHERE budget_type=?', [direction])) add(r.category);
+    return Object.values(found).sort((a, b) => cmpStr(a.toLowerCase(), b.toLowerCase()));
+  }
   H.budgetEntry = ({ year }) => {
     year = parseInt(year || 0, 10) || today().y;
     return { year,
+      categories: { income: budgetCategories('income'), expense: budgetCategories('expense') },
       plans: hasTable('budgets') ? all('SELECT * FROM budgets WHERE budget_year=? ORDER BY budget_type, budget_class', [year]) : [],
       classes: hasTable('budget_classes') ? all('SELECT * FROM budget_classes ORDER BY budget_type, category') : [],
       rates: hasTable('budget_exchange_rates') ? all('SELECT * FROM budget_exchange_rates ORDER BY rate_date DESC') : [] };
+  };
+
+
+  /* ---------------- Net Bakiye penceresi (masaüstü show_net_balance_breakdown / show_net_balance_type_movements) ---------------- */
+  const NB_NONE = '(Belirtilmemiş)';
+  const nbType = v => pyStr(v).trim() || NB_NONE;
+  const nbSelect = (table, prefix) => { const cols = new Set(columns(table)); return AMOUNT_KEYS.map(c => cols.has(c) ? `${reportAmountExpr(c)} AS "${prefix}${c}"` : `0 AS "${prefix}${c}"`).join(', '); };
+  H.netBalance = () => {
+    const totals = {};
+    for (const table of ['income', 'expense']) {
+      if (!hasTable(table)) continue;
+      for (const r of all(`SELECT ${columns(table).includes('type') ? '"type"' : "''"} AS type_name, ${nbSelect(table, 'a_')} FROM "${table}"`)) {
+        const k = nbType(r.type_name), b = totals[k] || (totals[k] = { income: [0, 0, 0], expense: [0, 0, 0] });
+        AMOUNT_KEYS.forEach((c, i) => { b[table][i] += Number(r['a_' + c] || 0); });
+      }
+    }
+    return { rows: Object.keys(totals).sort((a, b) => cmpStr(a.toLowerCase(), b.toLowerCase())).map(type => ({ type, income: totals[type].income, expense: totals[type].expense })) };
+  };
+  const NB_FIELDS = ['source', 'type', 'collection_status', 'infak_type', 'expense_type1', 'expense_type2', 'plate', 'unit', 'district_person_task', 'district_person', 'budget_class', 'person_name', 'description'];
+  function displayDate(v) {
+    v = pyStr(v).trim(); let m = /^(\d{4})-(\d{2})-(\d{2})/.exec(v);
+    if (m && validYmd(+m[1], +m[2], +m[3])) return `${m[3]}.${m[2]}.${m[1]}`;
+    m = /^(\d{2})-(\d{2})-(\d{4})$/.exec(v); if (m && validYmd(+m[3], +m[2], +m[1])) return `${m[1]}.${m[2]}.${m[3]}`;
+    return v;
+  }
+  H.netBalanceType = ({ name }) => {
+    const rows = [];
+    for (const [table, kind, sign] of [['income', 'Gelir', 1], ['expense', 'Gider', -1]]) {
+      if (!hasTable(table)) continue;
+      for (const r of all(`SELECT *, ${nbSelect(table, 'calc_')} FROM "${table}"`)) {
+        if (nbType(r.type) !== name) continue;
+        const o = { id: r.id, table, kind, raw_date: pyStr(r.date), date_disp: displayDate(r.date), date_iso: isoOrRaw(r.date) };
+        for (const f of NB_FIELDS) o[f] = r[f] == null ? '' : String(r[f]);
+        AMOUNT_KEYS.forEach(c => { const a = Number(r['calc_' + c] || 0); o[c] = a ? sign * a : 0; });
+        rows.push(o);
+      }
+    }
+    rows.sort((a, b) => (a.raw_date < b.raw_date ? 1 : a.raw_date > b.raw_date ? -1 : (Number(b.id) - Number(a.id))));
+    return { type: name, rows };
   };
 
   H.maintenance = () => {
@@ -584,6 +631,8 @@ const LocalApi = (() => {
     if (p === '/api/budget') return H.budget(q);
     if (p === '/api/budget/class-detail') return H.classDetail(q);
     if (p === '/api/budget/entry') return H.budgetEntry(q);
+    if (p === '/api/net-balance') return H.netBalance();
+    if (p === '/api/net-balance/type') return H.netBalanceType(q);
     if (p === '/api/maintenance/info') return H.maintenance();
     if (p === '/api/sync/status') return { enabled: true, last_sync_utc: INFO.modified, source: INFO.source || '' };
     throw new HttpError(404, 'Bilinmeyen uç nokta: ' + p);
@@ -606,13 +655,23 @@ const LocalApi = (() => {
       if (!names.has('income') || !names.has('expense')) throw new Error('MEKSoft veritabanında income ve expense tabloları bulunamadı.');
     } catch (e) { next.close(); throw e; }
     if (DB) DB.close();
-    DB = next; INFO = { name: info.name || 'kiramen_katibin.db', size: (bytes.byteLength ?? bytes.length), modified: info.modified || new Date().toISOString(), source: info.source || '' };
+    DB = next;
+    INFO = { name: info.name || 'kiramen_katibin.db', size: (bytes.byteLength ?? bytes.length), modified: info.modified || new Date().toISOString(), source: info.source || '' };
+    // Yazma katmanı (MEKSOFTDATA): bekleyen web değişiklikleri yeni veritabanının üzerine yeniden uygulanır.
+    if (afterLoad) { try { afterLoad(); } catch (e) { console.error('afterLoad', e); } }
     return INFO;
   }
+  let afterLoad = null;
+  /** Yazma katmanının kullandığı düşük seviye erişim (yalnızca Writer çağırır). */
+  const raw = {
+    all, one, scalar, hasTable, columns,
+    run: (sql, params = []) => { if (!DB) throw new Error('Veritabanı henüz yüklenmedi.'); DB.run(sql, params); },
+    tableInfo: t => hasTable(t) ? all(`PRAGMA table_info("${t}")`) : [],
+  };
   const api = async url => {
     if (!DB) throw new Error('Veritabanı henüz yüklenmedi.');
     try { return route(url); }
     catch (e) { if (e instanceof HttpError) throw new Error(e.message); throw e; }
   };
-  return { init, load, api, get loaded() { return !!DB; }, get info() { return INFO; }, exportBytes: () => DB.export() };
+  return { init, load, api, raw, set afterLoad(f) { afterLoad = f; }, get loaded() { return !!DB; }, get info() { return INFO; }, exportBytes: () => DB.export() };
 })();

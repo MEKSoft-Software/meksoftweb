@@ -34,7 +34,7 @@ function attendanceCols() {
 function openEmployeeDetail(e) {
   // Alan adları ve sırası masaüstündeki Personel Kartı penceresiyle aynıdır; Maaş Dökümü düğmesi burada durur.
   return openRecordWindow(`Personel Kartı - ${e.full_name}`, [['Sicil No', e.employee_no], ['Ad Soyad', e.full_name], ['Birim', e.department], ['Görev / Ünvan', e.position], ['Telefon', e.phone], ['E-posta', e.email], ['Doğum Tarihi', dd(e.birth_iso)], ['Yaş', e.age], ['İşe Giriş Tarihi', dd(e.hire_iso)], ['İşten Çıkış Tarihi', dd(e.exit_iso)], ['Çalışma Süresi', e.tenure], ['Durum', e.status], ['Not', e.note]],
-    h('button', { class: 'btn dark', onclick: () => openSalaryStatement(e.full_name) }, 'Maaş Dökümü'));
+    [h('button', { class: 'btn dark', onclick: () => openSalaryStatement(e.full_name) }, 'Maaş Dökümü'), ...(Edit.on() && e.id != null ? [h('button', { class: 'btn', onclick: () => Edit.editEmployee(e.id) }, 'Düzenle')] : [])]);
 }
 
 /** Masaüstündeki Personel Kartı > Maaş Dökümü işlevinin salt okunur web karşılığı. */
@@ -56,7 +56,7 @@ async function openSalaryStatement(employeeName) {
       showTotal: () => true,
       onSelect: selected => App.setSelection(selSummaryOf(selected)),
       onDblClick: r => openTxDetail('expense', r, d.fields),
-      onContext: () => roMenu(['Düzenle', 'Sil']),
+      onContext: (rows, e, r) => Edit.txMenu('expense', r),
     });
     const body = h('div', { style: { display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, gap: '8px' } },
       h('div', { class: 'summary', style: { textAlign: 'left' } }, `${name} · Maaş kategorisindeki ${rows.length} gider kaydı`),
@@ -75,7 +75,7 @@ async function openMonthlyDetail(emp, period, target) {
     rows: d.rows, columns: attendanceCols(), numbering: true, defaultSort: { key: 'date', dir: 1 },
     rowClass: r => r.holiday || r.leave || r.annual ? 'okrow' : '',
     totalRow: rows => ({ date: 'TOPLAM', hours: hm(sum(rows, r => r.minutes)) }), showTotal: () => true,
-    onContext: () => roMenu(['Düzenle', 'Sil']),
+    onContext: (rows, e, r) => Edit.menus.attendance(r),
   });
   const w = Win.open({ title: `Aylık Detay - ${emp.name || emp.full_name} - ${ymToDot(period)}`, width: 900, height: 620, body: t.host,
     foot: [h('button', { class: 'btn dark', onclick: () => t.print(`Aylık Detay - ${emp.name || emp.full_name}`, ymToDot(period)) }, 'PDF'), h('span', { class: 'mid' }), h('button', { class: 'btn', onclick: () => w.close() }, 'Kapat')] });
@@ -175,9 +175,12 @@ Pages.personnel = async host => {
         onSelect: rows => App.setSelection(App.selText(rows.length, 0, 0, 0)),
         // Maaş Dökümü yalnızca personel satırına çift tıklanınca açılan kart penceresindedir.
         onDblClick: openEmployeeDetail,
-        onContext: (rows, e, r) => [{ label: 'Kartı göster (çift tık)', onClick: () => openEmployeeDetail(r) }, '-', ...roMenu(['Yeni Personel', 'Düzenle', 'Sil'])],
+        onContext: (rows, e, r) => [{ label: 'Kartı göster (çift tık)', onClick: () => openEmployeeDetail(r) }, '-', ...Edit.menus.employeeNew(), ...Edit.menus.employee(r)],
       });
-      p.append(h('div', { class: 'titlebar' }, searchBox(v => t.setRows(v ? d.rows.filter(r => rowMatches(r, v, ['employee_no', 'full_name', 'department', 'position', 'status'])) : d.rows)), h('button', { class: 'btn', onclick: () => t.exportExcel('Personel.xlsx') }, 'Excel'), h('button', { class: 'btn dark', onclick: () => t.print('Personel Kartları', '') }, 'PDF')), t.host);
+      p.append(h('div', { class: 'titlebar' }, searchBox(v => t.setRows(v ? d.rows.filter(r => rowMatches(r, v, ['employee_no', 'full_name', 'department', 'position', 'status'])) : d.rows)), h('button', { class: 'btn', onclick: () => t.exportExcel('Personel.xlsx') }, 'Excel'), h('button', { class: 'btn dark', onclick: () => t.print('Personel Kartları', '') }, 'PDF'),
+        Edit.toolBtn('Yeni Personel', () => Edit.editEmployee(), { cls: 'save' }),
+        Edit.toolBtn('Düzenle', r => Edit.editEmployee(r.id), { needsSel: () => t.getSelected()[0] || null }),
+        Edit.toolBtn('Sil', r => Edit.deleteEmployee(r.id), { cls: 'danger', needsSel: () => t.getSelected()[0] || null })), t.host);
     } },
     { label: 'Aylık Personel İcmali', noscroll: true, build: async p => {
       const per = h('input', { type: 'month', value: monthNow() }), tg = h('input', { type: 'number', value: defTarget, style: { width: '80px' }, min: 0 });
@@ -257,9 +260,12 @@ Pages.personnel = async host => {
         totalRow: rows => ({ employee: 'TOPLAM', hours: hm(sum(rows, r => r.minutes)) }), showTotal: tb => tb.isFiltered(),
         onSelect: rows => App.setSelection(App.selText(rows.length, 0, 0, 0)),
         onDblClick: r => openRecordWindow('Giriş / Çıkış Kaydı', [['Personel', r.employee], ['Tarih', dd(r.date)], ['Giriş', r.entry], ['Çıkış', r.exit], ['Mola (dk)', r.break], ['Çalışma', r.hours], ['Durum', flagText(r)], ['Not', r.note]]),
-        onContext: () => roMenu(['Yeni Kayıt', 'Düzenle', 'Sil']),
+        onContext: (rows, e, r) => [...Edit.menus.attendanceNew(), ...(r ? Edit.menus.attendance(r) : [])],
       });
-      p.append(h('div', { class: 'titlebar' }, searchBox(v => t.setRows(v ? d.rows.filter(r => rowMatches(r, v, ['employee', 'date', 'note'])) : d.rows)), h('button', { class: 'btn', onclick: () => t.exportExcel('GirisCikis.xlsx') }, 'Excel'), h('button', { class: 'btn dark', onclick: () => t.print('Günlük Giriş / Çıkış', '') }, 'PDF')), t.host);
+      p.append(h('div', { class: 'titlebar' }, searchBox(v => t.setRows(v ? d.rows.filter(r => rowMatches(r, v, ['employee', 'date', 'note'])) : d.rows)), h('button', { class: 'btn', onclick: () => t.exportExcel('GirisCikis.xlsx') }, 'Excel'), h('button', { class: 'btn dark', onclick: () => t.print('Günlük Giriş / Çıkış', '') }, 'PDF'),
+        Edit.toolBtn('Yeni Kayıt', () => Edit.editAttendance(null), { cls: 'save' }),
+        Edit.toolBtn('Düzenle', r => Edit.editAttendance(r.id), { needsSel: () => t.getSelected()[0] || null }),
+        Edit.toolBtn('Sil', r => Edit.deleteAttendance(r.id), { cls: 'danger', needsSel: () => t.getSelected()[0] || null })), t.host);
     } },
   ]);
 };

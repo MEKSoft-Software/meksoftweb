@@ -166,11 +166,14 @@ const Print = {
     w.document.close();
   },
   /** headers:[{label,align}], rows:[[...]], totalRows:[[...]] */
-  table(title, subtitle, headers, rows, totalRows = [], landscape = true) {
+  table(title, subtitle, headers, rows, totalRows = [], landscape = true, opts = null) {
+    /* opts (isteğe bağlı): { colBg: {sütunİndeksi: renk}, rowColors: [renk], zebra: [çift, tek] } */
     const al = i => headers[i].align === 'r' ? 'r' : headers[i].align === 'c' ? 'c' : '';
+    const o = opts || {}, colBg = o.colBg || {};
+    const st = (i, ri) => { const bg = colBg[i] || (o.zebra && ri != null ? o.zebra[ri % 2] : ''), fg = ri != null && o.rowColors && o.rowColors[ri]; return bg || fg ? ` style="${bg ? 'background:' + bg + ';' : ''}${fg ? 'color:' + fg + ';' : ''}-webkit-print-color-adjust:exact;print-color-adjust:exact"` : ''; };
     const head = headers.map(c => `<th>${esc(c.label)}</th>`).join('');
-    const body = rows.map(r => `<tr>${r.map((v, i) => `<td class="${al(i)}">${esc(v)}</td>`).join('')}</tr>`).join('');
-    const tot = totalRows.map(r => `<tr class="total">${r.map((v, i) => `<td class="${al(i)}">${esc(v)}</td>`).join('')}</tr>`).join('');
+    const body = rows.map((r, ri) => `<tr>${r.map((v, i) => `<td class="${al(i)}"${st(i, ri)}>${esc(v)}</td>`).join('')}</tr>`).join('');
+    const tot = totalRows.map(r => `<tr class="total">${r.map((v, i) => `<td class="${al(i)}"${st(i, null)}>${esc(v)}</td>`).join('')}</tr>`).join('');
     Print.open(title, `<h1>${esc(title)}</h1><div class="sub">${esc(subtitle || '')} — ${new Date().toLocaleString('tr-TR')}</div><table><thead><tr>${head}</tr></thead><tbody>${body}${tot}</tbody></table>`, landscape);
   },
   chart(title, svg) { Print.open(title, `<h1>${esc(title)}</h1><div class="sub">${new Date().toLocaleString('tr-TR')}</div>${svg}`, true); },
@@ -488,7 +491,7 @@ class DataTable {
     const m = this.matrix(this.view); const t = this.totalCells();
     return { headers: m.headers.map((l, i) => ({ label: l, align: m.aligns[i] })), rows: m.rows, totals: t ? [m.vc.map(c => t[c.key] ?? '')] : [] };
   }
-  print(title, subtitle) { const d = this.printData(); Print.table(title, subtitle, d.headers, d.rows, d.totals); }
+  print(title, subtitle, opts) { const d = this.printData(); Print.table(title, subtitle, d.headers, d.rows, d.totals, true, opts); }
 
   /* ---- Excel tipi başlık filtresi ---- */
   openFilter(c, x, y) {
@@ -609,7 +612,8 @@ function chartBox(svgFn, title, { zoom = true } = {}) {
 function openRecordWindow(title, pairs, extraFoot) {
   const kv = h('div', { class: 'kv' });
   pairs.forEach(([k, v]) => kv.append(h('div', {}, k), h('div', {}, v == null || v === '' ? '—' : String(v))));
-  const body = h('div', {}, h('div', { class: 'note' }, 'Web sürümü salt okunurdur; kayıt değişiklikleri masaüstü programında yapılır.'), kv);
-  const w = Win.open({ title, width: 760, height: Math.min(720, 160 + pairs.length * 38), body, foot: [extraFoot || '', h('span', { class: 'mid' }), h('button', { class: 'btn primary', onclick: () => w.close() }, 'Kapat')].filter(Boolean) });
+  const canEdit = typeof Edit !== 'undefined' && Edit.on();
+  const body = h('div', {}, h('div', { class: 'note' }, canEdit ? 'Yönetici (MEKSOFTDATA) yetkisi: kaydı alttaki düğmelerle düzenleyebilir veya silebilirsiniz.' : 'Web sürümü salt okunurdur; kayıt değişiklikleri masaüstü programında yapılır.'), kv);
+  const w = Win.open({ title, width: 760, height: Math.min(720, 160 + pairs.length * 38), body, foot: [...[].concat(extraFoot || []), h('span', { class: 'mid' }), h('button', { class: 'btn primary', onclick: () => w.close() }, 'Kapat')].filter(Boolean) });
   return w;
 }

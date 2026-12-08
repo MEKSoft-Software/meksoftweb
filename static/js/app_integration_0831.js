@@ -9,8 +9,7 @@ Pages.maintenance = async host => {
   host.append(titlebar('Hizmet / Bakım', 'Program ayarları, Excel işlemleri ve veritabanı bakım araçları.'));
   const info = await App.api('/api/maintenance/info');
   const mb = (info.size / 1048576).toFixed(2);
-  const backup = () => { const b = LocalApi.exportBytes(); const a = h('a', { href: URL.createObjectURL(new Blob([b], { type: 'application/octet-stream' })), download: 'kiramen_katibin_yedek_' + new Date().toISOString().slice(0, 19).replace(/[-:T]/g, '') + '.db' }); document.body.append(a); a.click(); a.remove(); };
-  /* Web sürümü salt okunur: işlem düğmeleri pasif. Yalnızca veritabanını indirme (yedek) çalışır. */
+  /* Web sürümü salt okunur: tüm işlem düğmeleri (Veri Tabanı Yedekle dahil) herkes için pasiftir. */
   const btn = (label, { onclick = null, danger = false } = {}) => onclick
     ? h('button', { class: 'btn primary', onclick }, label)
     : h('button', { class: 'btn primary disabled' + (danger ? ' danger' : ''), disabled: true, title: "Web sürümü salt okunurdur; bu işlem masaüstü programında yapılır." }, label);
@@ -19,7 +18,7 @@ Pages.maintenance = async host => {
     h('div', { class: 'mgrid' },
       group('Görsel', [btn('Logo Seç'), btn('Logo Yanı Yazısı')]),
       group('Veri Aktarma', [btn('Excel Gelir-Gider Verilerini İçe Aktar'), btn('Excel Gelir-Gider Verilerini Dışa Aktar')]),
-      group('Veri Yedekleme', [btn('Veri Tabanı Yedekle (.db indir)', { onclick: backup }), btn('Yedekten Geri Yükle')]),
+      group('Veri Yedekleme', [btn('Veri Tabanı Yedekle (.db indir)'), btn('Yedekten Geri Yükle')]),
       group("Web'e Gönder (Google Drive)", [btn("Web'e Gönder"), btn('Drive Klasörünü Seç / Değiştir')]),
       ...(Auth.enabled() ? [group('Kullanıcı / Güvenlik', [
         h('div', { class: 'note', style: { margin: 0 } }, 'Aktif Kullanıcı: ', h('b', { style: { color: '#ff8c00' } }, (Auth.user && Auth.user.name) || '-')),
@@ -247,7 +246,7 @@ function buildBottomBar() {
 (async function boot() {
   const dev = Source.device();
   if (!dev) Source.setDevice(await chooseDevice()); else Source.applyDevice(dev);
-  App.meta = { version: '0.8.39', today: new Date().toISOString().slice(0, 10), personnel_target_hours: 225, income_fields: [], expense_fields: [] };
+  App.meta = { version: '0.8.42', today: new Date().toISOString().slice(0, 10), personnel_target_hours: 225, income_fields: [], expense_fields: [] };
   Source.onStatus = renderStatus; Source.onUpdate = afterDataChange;
   try { await LocalApi.init('vendor/'); } catch (e) { document.body.append(h('div', { class: 'note', style: { margin: '20px' } }, 'SQLite motoru yüklenemedi: ' + e.message)); return; }
   // Masaüstündeki gibi açılışta kullanıcı adı / parola istenir (config.js içinde REQUIRE_LOGIN:false ile kapatılabilir).

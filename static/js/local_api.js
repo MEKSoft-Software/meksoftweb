@@ -161,8 +161,9 @@ const LocalApi = (() => {
     }
     let recent = [];
     if (hasTable('income') && hasTable('expense')) {
-      recent = all(`SELECT id,date,'Gelir' kind,description,amount_tl,amount_usd,amount_eur FROM income
-        UNION ALL SELECT id,date,'Gider',description,amount_tl,amount_usd,amount_eur FROM expense
+      const pn = t => columns(t).includes('person_name') ? 'person_name' : "''";   // gelir: AD, SOYAD · gider: HARCAMAYI / ÖDEMEYİ YAPAN AD, SOYAD
+      recent = all(`SELECT id,date,'Gelir' kind,${pn('income')} AS person_name,description,amount_tl,amount_usd,amount_eur FROM income
+        UNION ALL SELECT id,date,'Gider',${pn('expense')},description,amount_tl,amount_usd,amount_eur FROM expense
         ORDER BY date DESC LIMIT 70`);
       for (const r of recent) { r.date_iso = isoOrRaw(r.date); r.tl = num(r.amount_tl); r.usd = num(r.amount_usd); r.eur = num(r.amount_eur); }
     }

@@ -85,15 +85,17 @@ Pages.dashboard = async host => {
   const split = h('div', { class: 'split' });
   const rt = new DataTable({
     rows: d.recent, rowId: r => r.kind + (r.id ?? '') + r.__i, hideFoot: false,
+    rowClass: r => r.kind === 'Gelir' ? 'inc' : 'exp',   // "+" satırı yeşil, "-" satırı kırmızı yazı
     columns: [
       { key: 'date', label: 'TARİH', type: 'date', width: 96, get: r => r.date_iso, fmt: r => dd(r.date_iso) },
-      { key: 'kind', label: 'TÜR', width: 70, cls: r => r.kind === 'Gelir' ? 'inc' : 'exp' },
+      { key: 'kind', label: '+ -', width: 56, align: 'c', fmt: r => r.kind === 'Gelir' ? '+' : '-', cls: r => r.kind === 'Gelir' ? 'inc' : 'exp' },
+      { key: 'person_name', label: 'AD, SOYAD', width: 160 },
       { key: 'description', label: 'AÇIKLAMA', width: 240 },
       { key: 'tl', label: 'TL', type: 'num', align: 'r', width: 100, fmt: r => fmtOpt(r.tl) },
       { key: 'usd', label: 'USD', type: 'num', align: 'r', width: 90, fmt: r => fmtOpt(r.usd) },
       { key: 'eur', label: 'EURO', type: 'num', align: 'r', width: 90, fmt: r => fmtOpt(r.eur) }],
     onSelect: rows => App.setSelection(selSummaryOf(rows)),
-    onDblClick: r => openRecordWindow('Hareket Detayı', [['Tarih', dd(r.date_iso)], ['Tür', r.kind], ['Açıklama', r.description], ['TL', fmtOpt(r.tl)], ['USD', fmtOpt(r.usd)], ['EURO', fmtOpt(r.eur)]], r.id == null || !Edit.on() ? [] : [h('button', { class: 'btn', onclick: () => Edit.editTxById(r.kind === 'Gelir' ? 'income' : 'expense', r.id) }, 'Düzenle')]),
+    onDblClick: r => openRecordWindow('Hareket Detayı', [['Tarih', dd(r.date_iso)], ['Tür', r.kind], ['Ad, Soyad', r.person_name || ''], ['Açıklama', r.description], ['TL', fmtOpt(r.tl)], ['USD', fmtOpt(r.usd)], ['EURO', fmtOpt(r.eur)]], r.id == null || !Edit.on() ? [] : [h('button', { class: 'btn', onclick: () => Edit.editTxById(r.kind === 'Gelir' ? 'income' : 'expense', r.id) }, 'Düzenle')]),
     onContext: (rows, e, r) => Edit.txMenu(null, r),
   });
   rt.host.classList.add('dashboard-recent');

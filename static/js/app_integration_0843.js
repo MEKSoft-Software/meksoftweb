@@ -138,7 +138,6 @@ Pages.about = host => {
         h('p', {}, 'Yapı kurgusunda Google Cloud, Google Drive tabanında sunucusuz olarak başka bir bilgisayar, tablet ya da cep telefonundan ana programa online ya da offline bağlanmanızı, gözlem yapmanızı sağlayan mimari alt yapıda tasarlanmıştır. Böylece karar verici mekanizma gerçek zamanlı olarak verileri görebilmekte karar stratejilerini geliştirebilmektedir.'),
         h('p', {}, 'Kurumsal Kaynak Planlaması (ERP) İş Zekâsı vizyonuyla, analitik pivot, çapraz raporlama, gelişmiş grafik betimlemeli veri analizi ve stratejik karar destek sistemleri odaklı olarak üretilmiştir.')),
       h('div', { class: 'about-tiles' }, tile('TEKNOLOJİ', 'Python  •  SQL Lite  •  OLAP / OLTP', '#0f766e'), tile('ÇALIŞMA ODAĞI', 'ERP  •  Analitik Pivot  •  Çapraz Raporlama  •  Karar Destek Sistemi', '#4f46e5')),
-      h('div', { class: 'note', style: { margin: '14px 4px 0', textAlign: 'center' } }, 'Bu sürüm masaüstü programının web görünümüdür; kayıt ekleme ve düzenleme yalnızca MEKSOFTDATA kullanıcısına açıktır. Veriler, masaüstü programındaki "Web\'e Gönder" ile Google Drive\'a konan veritabanı dosyasından tarayıcınızda okunur; sunucu yoktur. Kayıt ekleme, düzenleme ve silme masaüstünde yapılır.'),
       h('div', { class: 'about-foot' },
         h('div', { class: 'about-brand' }, 'MEKSoft® Yazılım Geliştirme, İş Zekâsı ve Mühendislik Çözümleri 1997 - 2027', h('small', {}, 'MEKSoft® Software Development, Business Intelligence and Engineering Solutions'), h('small', {}, 'Geliştirici: Mehmet Engin Karataş')),
         h('div', { class: 'about-pills' }, pill('in  LinkedIn', 'https://www.linkedin.com/in/mehmet-engin-karatas', '#e8f2ff', '#0a66c2'), pill('↗  Web Sitesi', 'https://teknostalji.my.canva.site/', '#e7f8f1', '#0f766e')))),
@@ -285,6 +284,15 @@ function setupPendingBadge() {
   await Writer.init();
   LocalApi.afterLoad = () => { Writer.replay(); Writer.applySettings(); };
   await Auth.ensure();
+  // Oturum kilitlenip başka kullanıcıyla girilince açık sayfa (ör. Hizmet / Bakım) yeni kullanıcının yetkisine göre yeniden çizilir;
+  // aksi halde önceki kullanıcının (MEKSOFTDATA) etkin düğmeleri ekranda kalırdı.
+  let lastUserKey = Auth.user ? Auth.user.key : '';
+  Auth.onUser(u => {
+    const k = u ? u.key : '';
+    if (k === lastUserKey) return;
+    lastUserKey = k;
+    if (App.current && Pages[App.current]) go(App.current, false);
+  });
   let have = await Source.restoreLocal();
   if (!have) have = await Source.loadCache();
   if (!have && CFG.CLIENT_ID && LS.get('connected') === '1') { try { await Source.check({ interactive: false }); have = LocalApi.loaded; } catch (e) { } }

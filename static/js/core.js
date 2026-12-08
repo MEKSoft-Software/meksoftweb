@@ -258,7 +258,7 @@ class DataTable {
     this.table.style.width = vc.reduce((a, c) => a + (c.w || c.width), 0) + 'px';
     const tr_ = h('tr');
     vc.forEach(c => {
-      const th = h('th', { class: c.align === 'c' ? 'c' : c.align === 'r' ? 'r' : '', title: c.label });
+      const ha = c.hAlign || c.align, th = h('th', { class: ha === 'c' ? 'c' : ha === 'r' ? 'r' : '', title: c.label });
       th.append(c.label);
       if (this.sort && this.sort.key === c.key) th.append(h('span', { class: 'si' }, this.sort.dir === 1 ? '▲' : '▼'));
       if (this.filters.has(c.key)) th.append(h('span', { class: 'fi' }, '●'));

@@ -237,7 +237,7 @@ function financialTab(p, inc, exp) {
   let monthly = [], filtered = { i: [], e: [] };
   const t = new DataTable({
     rows: [], rowId: r => r.month, hideFoot: true, stripe: true,
-    columns: [{ key: 'label', label: 'AY', width: 160, get: r => r.month }, { key: 'income', label: 'GELİR (TL)', type: 'num', align: 'r', width: 150, fmt: r => fmt(r.income) }, { key: 'expense', label: 'GİDER (TL)', type: 'num', align: 'r', width: 150, fmt: r => fmt(r.expense) }, { key: 'net', label: 'NET (TL)', type: 'num', align: 'r', width: 150, get: r => r.income - r.expense, fmt: r => fmt(r.income - r.expense), cls: r => sgn(r.income - r.expense) }],
+    columns: [{ key: 'label', label: 'AY', width: 160, get: r => r.month }, { key: 'income', label: 'GELİR (TL)', hAlign: 'c', type: 'num', align: 'r', width: 150, fmt: r => fmt(r.income) }, { key: 'expense', label: 'GİDER (TL)', hAlign: 'c', type: 'num', align: 'r', width: 150, fmt: r => fmt(r.expense) }, { key: 'net', label: 'NET (TL)', hAlign: 'c', type: 'num', align: 'r', width: 150, get: r => r.income - r.expense, fmt: r => fmt(r.income - r.expense), cls: r => sgn(r.income - r.expense) }],
     fmtKey: 0, defaultSort: null,
     totalRow: v => ({ label: 'GENEL TOPLAM', income: fmt(sum(v, r => r.income)), expense: fmt(sum(v, r => r.expense)), net: fmt(sum(v, r => r.income - r.expense)) }), showTotal: () => true,
     onSelect: rows => App.setSelection(App.selText(rows.length, sum(rows, r => r.income - r.expense), sum(rows, r => r.iusd - r.eusd), sum(rows, r => r.ieur - r.eeur))),

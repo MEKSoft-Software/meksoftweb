@@ -201,8 +201,8 @@ Pages.personnel = async host => {
       const mcols = MON3.map((m, i) => ({ key: 'm' + i, label: m.toUpperCase(), width: 62, align: 'c', get: r => r.month_minutes[i], type: 'num', fmt: r => r.months[i] }));
       const t = new DataTable({
         rows: [], wide: true, rowId: r => r.id, numbering: true,
-        columns: [{ key: 'department', label: 'BİRİM', width: 120 }, { key: 'name', label: 'AD SOYAD', width: 170 }, ...mcols, { key: 'worked', label: 'ÇALIŞILAN', width: 90, align: 'c' }, { key: 'required', label: 'GEREKEN', width: 90, align: 'c' }, { key: 'difference', label: 'FARK', width: 90, align: 'c', get: r => r.diff_minutes, type: 'num', fmt: r => r.difference, cls: r => r.diff_minutes < 0 ? 'neg' : 'pos' },
-          { key: 'holiday', label: 'TATİL', width: 60, align: 'c', get: r => r.flags.holiday, type: 'num' }, { key: 'leave', label: 'İZİN', width: 60, align: 'c', get: r => r.flags.leave, type: 'num' }, { key: 'annual', label: 'Y.İZİN', width: 60, align: 'c', get: r => r.flags.annual, type: 'num' }],
+        columns: [{ key: 'department', label: 'BİRİM', width: 120 }, { key: 'name', label: 'AD SOYAD', width: 170 }, ...mcols, { key: 'worked', label: 'ÇALIŞILAN', width: 90, align: 'c' }, { key: 'required', label: 'HEDEF', width: 90, align: 'c' }, { key: 'difference', label: 'FARK', width: 90, align: 'c', get: r => r.diff_minutes, type: 'num', fmt: r => r.difference, cls: r => r.diff_minutes < 0 ? 'neg' : 'pos' },
+          { key: 'holiday', label: 'TATİL MESAİSİ', width: 110, align: 'c', get: r => r.flags.holiday, type: 'num' }, { key: 'leave', label: 'İZİN', width: 60, align: 'c', get: r => r.flags.leave, type: 'num' }, { key: 'annual', label: 'Y.İZİN', width: 60, align: 'c', get: r => r.flags.annual, type: 'num' }],
         onSelect: rows => App.setSelection(App.selText(rows.length, 0, 0, 0)),
         onDblClick: r => singleChart(r), onContext: (rows, e, r) => [{ label: 'Personel grafiği (çift tık)', onClick: () => singleChart(r) }, { label: 'Genel Performans Grafiği', onClick: generalChart }],
       });
@@ -242,7 +242,7 @@ Pages.personnel = async host => {
       const per = h('input', { type: 'month' });
       const t = new DataTable({
         rows: d.rows, rowId: r => r.id, numbering: true, defaultSort: { key: 'date', dir: -1 },
-        columns: [{ key: 'date', label: 'TARİH', type: 'date', width: 96, get: r => r.date, fmt: r => dd(r.date) }, { key: 'no', label: 'SİCİL', width: 80 }, { key: 'name', label: 'AD SOYAD', width: 180 }, { key: 'department', label: 'BİRİM', width: 130 }, { key: 'position', label: 'GÖREV / ÜNVAN', width: 140 }, { key: 'holiday', label: 'TATİL MESAİSİ', width: 110, align: 'c', fmt: r => r.holiday ? 'X' : '' }, { key: 'leave', label: 'İZİN', width: 70, align: 'c', fmt: r => r.leave ? 'X' : '' }, { key: 'annual', label: 'Y.İZİN', width: 70, align: 'c', fmt: r => r.annual ? 'X' : '' }],
+        columns: [{ key: 'date', label: 'TARİH', type: 'date', width: 96, align: 'c', get: r => r.date, fmt: r => dd(r.date) }, { key: 'no', label: 'SİCİL', width: 80 }, { key: 'name', label: 'AD SOYAD', width: 180 }, { key: 'department', label: 'BİRİM', width: 130 }, { key: 'position', label: 'GÖREV / ÜNVAN', width: 140 }, { key: 'holiday', label: 'TATİL MESAİSİ', width: 110, align: 'c', fmt: r => r.holiday ? 'X' : '' }, { key: 'leave', label: 'İZİN', width: 70, align: 'c', fmt: r => r.leave ? 'X' : '' }, { key: 'annual', label: 'Y.İZİN', width: 70, align: 'c', fmt: r => r.annual ? 'X' : '' }],
         totalRow: rows => ({ date: 'TOPLAM', holiday: sum(rows, r => r.holiday), leave: sum(rows, r => r.leave), annual: sum(rows, r => r.annual) }), showTotal: () => true,
         onSelect: rows => App.setSelection(App.selText(rows.length, 0, 0, 0)),
         onDblClick: r => openLeaveDetail(r.employee_id, r.name), onContext: (rows, e, r) => [{ label: 'Kişinin izin detayları (çift tık)', onClick: () => openLeaveDetail(r.employee_id, r.name) }],
@@ -253,7 +253,7 @@ Pages.personnel = async host => {
     } },
     { label: 'Günlük Giriş / Çıkış', noscroll: true, build: async p => {
       const d = await App.api('/api/personnel/attendance');
-      const cols = [{ key: 'employee', label: 'PERSONEL', width: 180 }, ...attendanceCols()];
+      const cols = [{ key: 'employee', label: 'PERSONEL', width: 180 }, ...attendanceCols().map(c => (c.key === 'flags' || c.key === 'note') ? { ...c, hAlign: 'c' } : c)];
       const t = new DataTable({
         rows: d.rows, rowId: r => r.id, numbering: true, defaultSort: { key: 'date', dir: -1 }, columns: cols,
         rowClass: r => r.holiday || r.leave || r.annual ? 'okrow' : '',

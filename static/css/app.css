@@ -107,6 +107,10 @@ label.chk{display:inline-flex;align-items:center;gap:5px;white-space:nowrap;curs
 .dt tr.sp td{padding:0;border:0;height:auto}
 .dt tr.total td{background:var(--total)!important;font-weight:700;color:#172033;position:sticky;bottom:0;z-index:1;border-top:1px solid var(--line2)}
 .dt tr.neg td{color:#be123c}
+.dt td.neg{color:#be123c}
+.dt tr.total td.tc-inc{color:#15803d}
+.dt tr.total td.tc-exp{color:#be123c}
+.dt tr.total td.tc-net{color:#1d4ed8}
 .dt tr.pos td{color:#15803d}
 .dt tr.inc td{color:#15803d}
 .dt tr.exp td{color:#be123c}

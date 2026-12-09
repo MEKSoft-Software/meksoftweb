@@ -314,7 +314,7 @@ class DataTable {
         const c = vc[k], txt = String(t[c.key] ?? ''), al = c.align === 'c' ? 'c' : c.align === 'r' ? 'r' : '';
         let span = 1;
         if (txt && al !== 'r') while (k + span < vc.length && !String(t[vc[k + span].key] ?? '')) span++;
-        tds += `<td class="${al}"${span > 1 ? ` colspan="${span}"` : ''}>${esc(txt)}</td>`; k += span - 1;
+        tds += `<td class="${al}${c.totalCls ? ' ' + c.totalCls : ''}"${span > 1 ? ` colspan="${span}"` : ''}>${esc(txt)}</td>`; k += span - 1;
       }
       parts.push(`<tr class="total">${tds}</tr>`);
     }

@@ -37,7 +37,7 @@ Pages.budget = async host => {
     const t = new DataTable({
       rows: S.rows, rowId: r => r.category, numbering: true, theme: isInc ? 'income' : 'exp', defaultSort: { key: 'category', dir: 1 },
       columns: [{ key: 'category', label: 'SINIF', width: 200 }, { key: 'planned', label: 'YILLIK BÜTÇE', type: 'num', align: 'r', width: 130, fmt: r => fmt(r.planned) }, { key: 'actual', label: `GERÇEKLEŞEN ${nm.toUpperCase()}`, type: 'num', align: 'r', width: 150, fmt: r => fmt(r.actual) },
-        { key: 'remaining', label: 'KALAN', type: 'num', align: 'r', width: 120, fmt: r => fmt(r.remaining), cls: r => sgn(r.remaining) }, { key: 'ratio', label: 'GERÇEKLEŞME %', type: 'num', align: 'r', width: 120, fmt: r => r.planned ? pctTxt(r.ratio) : '', cls: r => r.planned ? ratioCls(r.ratio) : '' },
+        { key: 'remaining', label: 'KALAN', hAlign: 'c', type: 'num', align: 'r', width: 120, fmt: r => fmt(r.remaining), cls: r => sgn(r.remaining) }, { key: 'ratio', label: 'GERÇEKLEŞME %', type: 'num', align: 'r', width: 120, fmt: r => r.planned ? pctTxt(r.ratio) : '', cls: r => r.planned ? ratioCls(r.ratio) : '' },
         { key: 'variance', label: 'SAPMA %', type: 'num', align: 'r', width: 100, fmt: r => r.variance == null ? '' : pctTxt(r.variance) }],
       totalRow: rows => { const pl = sum(rows, r => r.planned), ac = sum(rows, r => r.actual); return { category: 'GENEL TOPLAM', planned: fmt(pl), actual: fmt(ac), remaining: fmt(pl - ac), ratio: pl ? pctTxt(ac / pl * 100) : '' }; }, showTotal: () => true,
       onSelect: (rows) => { App.setSelection(App.selText(rows.length, sum(rows, r => r.actual), 0, 0)); drawChart(); },
@@ -69,7 +69,7 @@ Pages.budget = async host => {
     const t = new DataTable({
       rows, wide: true, rowId: r => r.kind, stripe: false, hideFoot: true,
       rowClass: r => r.kind === 'GELİR' ? 'inc' : r.kind === 'GİDER' ? 'exp' : (r.actual < 0 ? 'tot-below' : 'tot-above'),
-      columns: [{ key: 'kind', label: 'TÜR', width: 120 }, { key: 'planned', label: 'YILLIK BÜTÇE', type: 'num', align: 'r', width: 150, fmt: r => fmt(r.planned) }, { key: 'actual', label: 'GERÇEKLEŞEN', type: 'num', align: 'r', width: 150, fmt: r => fmt(r.actual) }, { key: 'remaining', label: 'KALAN', type: 'num', align: 'r', width: 150, fmt: r => fmt(r.remaining) }, { key: 'ratio', label: 'GERÇEKLEŞME %', type: 'num', align: 'r', width: 130, fmt: r => r.kind === 'NET' ? '' : pctTxt(r.ratio) }],
+      columns: [{ key: 'kind', label: 'TÜR', width: 120 }, { key: 'planned', label: 'YILLIK BÜTÇE', type: 'num', align: 'r', width: 150, fmt: r => fmt(r.planned) }, { key: 'actual', label: 'GERÇEKLEŞEN', type: 'num', align: 'r', width: 150, fmt: r => fmt(r.actual) }, { key: 'remaining', label: 'KALAN', hAlign: 'c', type: 'num', align: 'r', width: 150, fmt: r => fmt(r.remaining) }, { key: 'ratio', label: 'GERÇEKLEŞME %', type: 'num', align: 'r', width: 130, fmt: r => r.kind === 'NET' ? '' : pctTxt(r.ratio) }],
       onDblClick: () => openChartWindow('Genel Bütçe', fn),
     });
     const fn = (w, hh) => Ch.cols(['GELİR', 'GİDER'], [{ name: 'Yıllık Bütçe', color: '#94a3b8', values: [I.planned_total, E.planned_total] }, { name: 'Gerçekleşen', color: Ch.INC, colors: [Ch.INC, Ch.BORDO], values: [I.actual_total, E.actual_total] }], { w, h: hh, title: `Genel Bütçe ${D.year}`, legendItems: [{ name: 'Yıllık Bütçe', color: '#94a3b8' }, { name: 'Gerçekleşen Gelir', color: Ch.INC }, { name: 'Gerçekleşen Gider', color: Ch.BORDO }], badge: `Gerçekleşme: ${pctTxt(rows[0].ratio)} / ${pctTxt(rows[1].ratio)}` });
@@ -83,11 +83,11 @@ Pages.budget = async host => {
   };
 
   const quarterTab = p => {
-    let dir = 'income', cb = null; const checks = [1, 2, 3, 4].map(q => { const c = h('input', { type: 'checkbox' }); c.checked = true; c.onchange = () => draw(); return [q, c]; });
-    const mkRows = () => D[dir].quarter_rows.map(r => ({ ...r, q: 'Ç' + r.quarter }));
+    let dir = 'income', cb = null; const checks = [1, 2, 3, 4].map(q => { const c = h('input', { type: 'checkbox' }); c.checked = true; c.onchange = () => { t.setRows(mkRows()); draw(); }; return [q, c]; });
+    const mkRows = () => D[dir].quarter_rows.filter(r => checks.some(([q, c]) => c.checked && q === r.quarter)).map(r => ({ ...r, q: 'Ç' + r.quarter }));
     const t = new DataTable({
       rows: mkRows(), rowId: r => r.q + r.category, numbering: true, hideFoot: true, stripe: false, rowClass: r => (r.quarter % 2 ? 'q1' : ''),
-      columns: [{ key: 'q', label: 'ÇEYREK', width: 80, align: 'c' }, { key: 'category', label: 'SINIF', width: 200 }, { key: 'planned', label: 'ÇEYREK PLANI', type: 'num', align: 'r', width: 130, fmt: r => fmt(r.planned) }, { key: 'actual', label: 'GERÇEKLEŞEN', type: 'num', align: 'r', width: 130, fmt: r => fmt(r.actual) }, { key: 'remaining', label: 'KALAN', type: 'num', align: 'r', width: 120, fmt: r => fmt(r.remaining), cls: r => sgn(r.remaining) }, { key: 'ratio', label: 'GERÇEKLEŞME %', type: 'num', align: 'r', width: 120, fmt: r => r.planned ? pctTxt(r.ratio) : '', cls: r => r.planned ? ratioCls(r.ratio) : '' }],
+      columns: [{ key: 'q', label: 'ÇEYREK', width: 80, align: 'c' }, { key: 'category', label: 'SINIF', width: 200 }, { key: 'planned', label: 'ÇEYREK PLANI', hAlign: 'c', type: 'num', align: 'r', width: 130, fmt: r => fmt(r.planned) }, { key: 'actual', label: 'GERÇEKLEŞEN', hAlign: 'c', type: 'num', align: 'r', width: 130, fmt: r => fmt(r.actual) }, { key: 'remaining', label: 'KALAN', hAlign: 'c', type: 'num', align: 'r', width: 120, fmt: r => fmt(r.remaining), cls: r => sgn(r.remaining) }, { key: 'ratio', label: 'GERÇEKLEŞME %', type: 'num', align: 'r', width: 120, fmt: r => r.planned ? pctTxt(r.ratio) : '', cls: r => r.planned ? ratioCls(r.ratio) : '' }],
       totalRow: rows => ({ q: 'TOPLAM', planned: fmt(sum(rows, r => r.planned)), actual: fmt(sum(rows, r => r.actual)), remaining: fmt(sum(rows, r => r.remaining)) }), showTotal: () => true,
       onSelect: rows => { App.setSelection(App.selText(rows.length, sum(rows, r => r.actual), 0, 0)); draw(); },
       onDblClick: r => openClassDetail(dir, r.category),

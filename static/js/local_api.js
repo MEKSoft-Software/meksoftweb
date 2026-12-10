@@ -580,6 +580,97 @@ const LocalApi = (() => {
     }
     return { rows: Object.keys(totals).sort((a, b) => cmpStr(a.toLowerCase(), b.toLowerCase())).map(type => ({ type, income: totals[type].income, expense: totals[type].expense })) };
   };
+  /* Net Bakiye kartı (çift tıklama): Net TL dağılımı. Masaüstü _net_tl_distribution karşılığı.
+     Her kayıt tek kaleme girer; kalemlerin toplamı karttaki Net TL'ye eşittir. Öncelik:
+     TİP çek/senet (Tahsil Durumu "Kasada" ise Çek/Senet, değilse kasada olmayan çek-senet) > kredi kartı (KAYNAK veya TİP) > "Şahıs" ile başlayan KAYNAK/TİP/hesap adı (IBAN aranmaz) > bağlı hesap (IBAN dolu: banka;
+     IBAN boş: nakit/kasa ise nakit, değilse diğer). Hesaba bağlanmamış kayıt: IBAN'lı hesap adı > nakit > banka/havale/EFT > diğer. Gider eksi işaretle toplanır. */
+  const NB_BUCKETS = [['cek', 'Çek'], ['senet', 'Senet'],
+    ['sahis', 'Şahıs Hesaplarında ki Para'], ['kredi', 'Kredi Kartı (provizyon)'], ['banka', 'Bankalardaki para'], ['nakit', 'Nakit'],
+    ['kasadisi', 'Kasada olmayan çek-senet (tahsil vb.)'], ['diger', 'Diğer (TİP belirsiz vb.)']];
+  const nbFold = s => stripMarks(pyStr(s).replace(/İ/g, 'i').replace(/I/g, 'ı').toLowerCase()).replace(/ı/g, 'i');
+  const NB_WORD = { cek: /(?:^|[^a-z])cek(?:ler|i|in|e|leri)?(?:$|[^a-z])/, senet: /(?:^|[^a-z])senet(?:ler|i|in|e|leri)?(?:$|[^a-z])/ };
+  /** Her kaydı tek kaleme koyar; { kovalar, üyeler } döner (üyeler: kalem -> ["income_5", ...]). */
+  function nbClassify() {
+    const buckets = {}, members = {}; NB_BUCKETS.forEach(([k]) => { buckets[k] = { amount: 0, count: 0 }; members[k] = []; });
+    const fx = { usd: { amount: 0, count: 0 }, eur: { amount: 0, count: 0 } }; members.usd = []; members.eur = [];
+    // Banka / Hesaplar: IBAN'ı dolu kayıtlar banka (adı "Şahıs" ile başlayanlar şahıs banka hesabı) sayılır.
+    const accounts = new Map(), ibanNames = [];
+    if (hasTable('accounts')) for (const a of all('SELECT * FROM accounts')) {
+      const name = nbFold(a.name).trim().replace(/\s+/g, ' ');
+      const hasIban = /\d/.test(pyStr(a.account_number)), group = name.startsWith('sahis') ? 'sahis' : 'banka';
+      accounts.set(Number(a.id), { hasIban, group, text: name + ' ' + nbFold(a.kind) });
+      if (hasIban && name.length >= 3) ibanNames.push([new RegExp('(?:^|[^a-z0-9])' + name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?:$|[^a-z0-9])'), group]);
+    }
+    for (const [table, sign] of [['income', 1], ['expense', -1]]) {
+      if (!hasTable(table)) continue;
+      const cols = new Set(columns(table));
+      const sel = ['id', cols.has('account_id') ? '"account_id"' : 'NULL AS account_id', cols.has('type') ? '"type"' : "'' AS type", cols.has('source') ? '"source"' : "'' AS source",
+        cols.has('collection_status') ? '"collection_status"' : "'' AS collection_status",
+        cols.has('amount_tl') ? `${reportAmountExpr('amount_tl')} AS a_tl` : '0 AS a_tl',
+        cols.has('amount_usd') ? `${reportAmountExpr('amount_usd')} AS a_usd` : '0 AS a_usd',
+        cols.has('amount_eur') ? `${reportAmountExpr('amount_eur')} AS a_eur` : '0 AS a_eur'].join(', ');
+      for (const r of all(`SELECT ${sel} FROM "${table}"`)) {
+        const type = nbFold(r.type), source = nbFold(r.source);
+        const account = r.account_id == null ? null : accounts.get(Number(r.account_id));
+        const isCard = s => s.includes('kredi') && s.includes('kart');
+        let k;
+        const names = [source.trim(), type.trim(), account ? account.text.trim() : ''];
+        const isCek = NB_WORD.cek.test(type), isSenet = NB_WORD.senet.test(type);
+        if (isCek || isSenet) k = nbFold(r.collection_status).includes('kasada') ? (isCek ? 'cek' : 'senet') : 'kasadisi';
+        else if (isCard(source) || isCard(type) || (type.includes('kart') && !type.includes('banka'))) k = 'kredi';
+        else if (names.some(n => n.startsWith('sahis'))) k = 'sahis';
+        else if (account) {
+          if (account.hasIban) k = account.group;
+          else if (isCard(account.text)) k = 'kredi';
+          else if (type.includes('nakit') || account.text.includes('nakit') || /\bkasa\b/.test(account.text)) k = 'nakit';
+          else k = 'diger';
+        } else { // hesaba bağlanmamış kayıt
+          const matched = ibanNames.filter(([re]) => re.test(source) || re.test(type)).map(m => m[1]);
+          if (matched.length) k = matched.includes('sahis') ? 'sahis' : 'banka';
+          else if (type.includes('nakit')) k = 'nakit';
+          else if (['banka', 'havale', 'eft'].some(w => type.includes(w))) k = 'banka';
+          else k = 'diger';
+        }
+        buckets[k].amount += sign * Number(r.a_tl || 0); buckets[k].count += 1; members[k].push(`${table}_${r.id}`);
+        for (const f of ['usd', 'eur']) { const a = sign * Number(r['a_' + f] || 0); if (Math.abs(a) >= 0.005) { fx[f].amount += a; fx[f].count += 1; members[f].push(`${table}_${r.id}`); } }
+      }
+    }
+    return { buckets, members, fx };
+  }
+  H.netDistribution = () => {
+    const { buckets, fx } = nbClassify();
+    return { items: NB_BUCKETS.map(([key, label]) => ({ key, label, amount: buckets[key].amount, count: buckets[key].count })),
+      fx: [['usd', 'USD (döviz)'], ['eur', 'EURO (döviz)']].map(([key, label]) => ({ key, label, amount: fx[key].amount, count: fx[key].count })) };
+  };
+  /** Bir kaleme giren kayıtlar: Nakit Kasa ile aynı satır yapısı (tarih sırasıyla kümülatif bakiye dahil). */
+  H.netDistributionMovements = ({ key }) => {
+    const def = NB_BUCKETS.find(b => b[0] === key) || (key === 'usd' ? ['usd', 'USD (döviz)'] : key === 'eur' ? ['eur', 'EURO (döviz)'] : null); if (!def) throw new HttpError(404, 'Kalem bulunamadı.');
+    const wanted = new Set(nbClassify().members[key]), entries = [];
+    for (const [table, label, sign, order] of [['income', 'Gelir (+)', 1, 0], ['expense', 'Gider (-)', -1, 1]]) {
+      for (const r of loadTransactions(table)) {
+        if (!wanted.has(`${table}_${r.id}`)) continue;
+        entries.push([normalizeDate(r.date) || '9999-12-31', parseInt(r.id, 10), order, table, label, sign, r]);
+      }
+    }
+    entries.sort((a, b) => cmpStr(a[0], b[0]) || (a[1] - b[1]) || (a[2] - b[2]));
+    const balance = [0, 0, 0], rows = [], totals = { income: [0, 0, 0], expense: [0, 0, 0] };
+    for (const [, rid, , table, label, sign, r] of entries) {
+      const amounts = [r.tl, r.usd, r.eur];
+      for (let i = 0; i < 3; i++) { balance[i] += sign * amounts[i]; totals[table][i] += amounts[i]; }
+      const signed = (k, val) => (!pyStr(r[k]).trim() ? null : (sign < 0 ? -Math.abs(val) : val));
+      rows.push({
+        rid: `${table}_${rid}`, table, id: rid, date: r.date_iso, transaction: label, sign,
+        source: r.source || '', type: r.type || '', collection_status: r.collection_status || '', infak_type: r.infak_type || '',
+        expense_type1: r.expense_type1 || '', expense_type2: r.expense_type2 || '', plate: r.plate || '', unit: r.unit || '',
+        district_person_task: (table === 'income' ? r.district_person_task : r.district_person) || '',
+        budget_class: r.budget_class || '', person_name: r.person_name || '', description: r.description || '',
+        amount_tl: signed('amount_tl', r.tl), amount_usd: signed('amount_usd', r.usd), amount_eur: signed('amount_eur', r.eur),
+        balance_tl: balance[0], balance_usd: balance[1], balance_eur: balance[2],
+      });
+    }
+    rows.reverse(); const n = rows.length; rows.forEach((r, i) => { r.no = n - i; });
+    return { key, label: def[1], rows, summary: { income: totals.income, expense: totals.expense } };
+  };
   const NB_FIELDS = ['source', 'type', 'collection_status', 'infak_type', 'expense_type1', 'expense_type2', 'plate', 'unit', 'district_person_task', 'district_person', 'budget_class', 'person_name', 'description'];
   function displayDate(v) {
     v = pyStr(v).trim(); let m = /^(\d{4})-(\d{2})-(\d{2})/.exec(v);
@@ -633,6 +724,8 @@ const LocalApi = (() => {
     if (p === '/api/budget/class-detail') return H.classDetail(q);
     if (p === '/api/budget/entry') return H.budgetEntry(q);
     if (p === '/api/net-balance') return H.netBalance();
+    if (p === '/api/net-balance/distribution') return H.netDistribution();
+    if (p === '/api/net-balance/distribution/movements') return H.netDistributionMovements(q);
     if (p === '/api/net-balance/type') return H.netBalanceType(q);
     if (p === '/api/maintenance/info') return H.maintenance();
     if (p === '/api/sync/status') return { enabled: true, last_sync_utc: INFO.modified, source: INFO.source || '' };

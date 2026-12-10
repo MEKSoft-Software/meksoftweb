@@ -28,10 +28,17 @@ Pages.maintenance = async host => {
       group("Web'e Gönder (Google Drive)", [...pend, btn("Web'e Gönder", { su: Maint.send }), btn('Drive Klasörünü Seç / Değiştir', { su: Maint.folderDialog })]),
       ...(Auth.enabled() ? [group('Kullanıcı / Güvenlik', [
         h('div', { class: 'note', style: { margin: 0 } }, 'Aktif Kullanıcı: ', h('b', { style: { color: '#ff8c00' } }, (Auth.user && Auth.user.name) || '-')),
-        btn('Parolamı Değiştir', { su: Maint.changePassword }), btn('Kullanıcı Yönetimi', { onclick: SU ? run(Maint.userManagement) : openUserManagement }), btn('Oturumu Kilitle', { onclick: () => Auth.lock() })])] : []),
+        btn('Parolamı Değiştir', { su: Maint.changePassword }), btn('Kullanıcı Yönetimi', { onclick: SU ? run(Maint.userManagement) : openUserManagement }), btn('Oturumu Kilitle', { onclick: () => Auth.lock() }), auditButton()])] : []),
       group('Veri Silme', [btn('Verileri Sil', { danger: true, su: Maint.wipe })]),
       group('Tema Ayarları', SU ? Maint.themePanel() : [h('div', { class: 'note' }, 'Renkler, yazı tipi ve hazır temalar masaüstü programında ayarlanır.'), btn('Uygula ve Kaydet'), btn('Varsayılan Temaya Dön')])));
 };
+
+/** Hizmet / Bakım → İşlem Günlüğü düğmesi: yalnızca ADMIN ve MEKSOFTDATA için etkin, diğer kullanıcılar için pasif görünür. */
+function auditButton() {
+  const ok = typeof Audit !== 'undefined' && Audit.canView();
+  return ok ? h('button', { class: 'btn primary', onclick: () => { try { Audit.open(); } catch (e) { toast((e && e.message) || String(e)); } } }, 'İşlem Günlüğü')
+    : h('button', { class: 'btn primary disabled', disabled: true, title: 'İşlem günlüğünü yalnızca ADMIN ve MEKSOFTDATA kullanıcıları görebilir.' }, 'İşlem Günlüğü');
+}
 
 /** Masaüstü "Kullanıcı Yönetimi" penceresinin salt okunur karşılığı (yönetici yetkisi gerekir). */
 function openUserManagement() {
@@ -282,6 +289,7 @@ function setupPendingBadge() {
   // Masaüstündeki gibi açılışta kullanıcı adı / parola istenir (config.js içinde REQUIRE_LOGIN:false ile kapatılabilir).
   Auth.onUser(u => { const f = $('.sidefoot'); if (!f || !u.name) return; let el = $('#sideuser'); if (!el) { el = h('div', { id: 'sideuser', class: 'sideuser' }); f.append(el); } el.textContent = 'Kullanıcı: ' + u.name; });
   await Writer.init();
+  try { await Audit.init(); } catch (e) { console.warn('İşlem günlüğü başlatılamadı', e); }
   LocalApi.afterLoad = () => { Writer.replay(); Writer.applySettings(); };
   await Auth.ensure();
   // Oturum kilitlenip başka kullanıcıyla girilince açık sayfa (ör. Hizmet / Bakım) yeni kullanıcının yetkisine göre yeniden çizilir;

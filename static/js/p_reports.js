@@ -433,13 +433,13 @@ function categoryTracking(p, rows) {
     const chart = (w, hh) => {
       if (chartMode === 'infak') {
         return Ch.pie(infakTotals, {
-          w, h: hh,
+          w, h: hh, values: true,
           title: `${selectedPeople[0]} - İnfak Türü Dağılımı (TL)`,
           center: fmt(sum(infakTotals, x => x.value))
         });
       }
       return Ch.pie(personTotals, {
-        w, h: hh,
+        w, h: hh, values: true,
         title: baseTitle,
         center: fmt(sum(personTotals, x => x.value))
       });
@@ -509,13 +509,13 @@ function districtTracking(p, rows) {
       if (chartMode === 'infak') {
         const total = sum(infakTotals, x => x.value);
         return Ch.pie(infakTotals, {
-          w, h: hh,
+          w, h: hh, values: true,
           title: `${districts[0]} - İnfak Türü Dağılımı (TL)`,
           center: fmt(total)
         });
       }
       return Ch.pie(districtTotals, {
-        w, h: hh,
+        w, h: hh, values: true,
         title: 'İlçe Dağılımı (TL)',
         center: fmt(sum(districtTotals, x => x.value))
       });
@@ -599,13 +599,13 @@ function ilykTracking(p, rows) {
     const chart = (w, hh) => {
       if (chartMode === 'infak') {
         return Ch.pie(infakTotals, {
-          w, h: hh,
+          w, h: hh, values: true,
           title: `${selectedPeople[0]} - İnfak Türü Dağılımı (TL)`,
           center: fmt(sum(infakTotals, x => x.value))
         });
       }
       return Ch.pie(personTotals, {
-        w, h: hh,
+        w, h: hh, values: true,
         title: baseTitle,
         center: fmt(sum(personTotals, x => x.value))
       });

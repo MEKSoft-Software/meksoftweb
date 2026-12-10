@@ -19,6 +19,9 @@ const Auth = (() => {
   let user = null;          // { key, name, role }
   let inerted = [], locked = false, overlay = null, onAuthed = null, handle = null, idleTimer = null, lastActive = Date.now(), lastSaved = 0;
   const listeners = [];
+  let lockWhy = '';
+  /** İşlem günlüğüne oturum olayı yazar (audit.js yoksa / hata olursa sessizce geçer). */
+  const audit = (event, detail, who) => { try { if (typeof Audit !== 'undefined') Audit.log(event, detail, { user: who }); } catch (e) { } };
 
   const enabled = () => !(window.MEKSOFT_CONFIG && window.MEKSOFT_CONFIG.REQUIRE_LOGIN === false);
 
@@ -250,12 +253,12 @@ const Auth = (() => {
       let res; try { res = await login(name, pwIn.value); } catch (e) { btn.disabled = false; setMsg(e.message || 'Doğrulama yapılamadı.'); return; }
       const [status, info, k] = res;
       if (status === 'ok') {
-        if (accessExpired(info.role, info.name)) { pwIn.value = ''; btn.disabled = false; setMsg('Programın kullanım süresi sona erdi !\nLütfen yöneticinize başvurun.', 'center'); return; }
-        LS.set('auth_last_user', info.name); locked = false; setUser(k); unmount(); startIdle();
+        if (accessExpired(info.role, info.name)) { audit('GİRİŞ BAŞARISIZ', 'Kullanım süresi sona ermiş', name); pwIn.value = ''; btn.disabled = false; setMsg('Programın kullanım süresi sona erdi !\nLütfen yöneticinize başvurun.', 'center'); return; }
+        LS.set('auth_last_user', info.name); audit(locked ? 'OTURUM AÇILDI' : 'GİRİŞ', locked ? 'Kilit ekranından giriş yapıldı' : 'Web sürümüne giriş yapıldı', info.name); locked = false; setUser(k); unmount(); startIdle();
         const cb = onAuthed; onAuthed = null; cb && cb(user); return;
       }
       pwIn.value = ''; btn.disabled = false;
-      if (status === 'locked') countdown(info); else { setMsg(`Kullanıcı adı veya parola hatalı. Kalan deneme hakkı: ${info}`); pwIn.focus(); }
+      if (status === 'locked') { audit('GİRİŞ BAŞARISIZ', 'Çok fazla hatalı deneme: geçici kilit', name); countdown(info); } else { audit('GİRİŞ BAŞARISIZ', 'Kullanıcı adı veya parola hatalı', name); setMsg(`Kullanıcı adı veya parola hatalı. Kalan deneme hakkı: ${info}`); pwIn.focus(); }
     };
     btn.onclick = submit;
     [userIn, pwIn].forEach(e => e.addEventListener('keydown', ev => { if (ev.key === 'Enter') { ev.preventDefault(); submit(); } }));
@@ -284,6 +287,7 @@ const Auth = (() => {
   }
 
   function showSignedOut() {
+    audit('ÇIKIŞ', 'Giriş ekranından çıkış yapıldı', (user && user.name) || '');
     try { window.close(); } catch (e) { }
     card(h('h2', { class: 'auth-title' }, 'Oturum kapatıldı'),
       h('p', { class: 'auth-sub' }, 'Bu sekmeyi kapatabilirsiniz. Verileriniz görüntülenmiyor.'),
@@ -293,6 +297,7 @@ const Auth = (() => {
   /* ---------- kilit / boşta kilidi ---------- */
   function lock(reason = '') {
     if (!enabled() || locked || !hasUsers()) return;
+    audit('OTURUM KİLİDİ', lockWhy || reason || 'Oturum kullanıcı tarafından kilitlendi'); lockWhy = '';
     locked = true; writeSession(null);
     try { document.activeElement && document.activeElement.blur(); } catch (e) { }
     onAuthed = () => { };
@@ -311,7 +316,7 @@ const Auth = (() => {
     }
     idleTimer = setInterval(check, 5000);
   }
-  function check() { if (enabled() && user && !locked && Date.now() - lastActive >= IDLE_MS) lock(); }
+  function check() { if (enabled() && user && !locked && Date.now() - lastActive >= IDLE_MS) { lockWhy = 'Hareketsizlik nedeniyle oturum otomatik kilitlendi'; lock(); } }
 
   /* ---------- açılış ---------- */
   async function ensure() {

@@ -519,6 +519,21 @@ input[readonly]{background:#f8fafc;cursor:default}
 .dt.nb-table tr.total td:nth-child(4),.dt.nb-table tr.total td:nth-child(7),.dt.nb-table tr.total td:nth-child(10){outline:3px solid #1f2937;outline-offset:-3px}
 .dt.nb-table th{text-align:center}
 
+/* --- Net Bakiye kartı: Net TL dağılımı penceresi (v0.8.48) --- */
+.nbdwin{display:flex;flex-direction:column;flex:1;min-height:0;gap:8px}
+.nbd-net{text-align:center;font-size:15px;font-weight:700;flex:none}
+.nbd-scroll{flex:1;min-height:0;overflow:auto;border:1px solid #d4dce7;border-radius:6px;background:#fff}
+.nbd-table{width:100%;border-collapse:collapse;font-size:13px}
+.nbd-table th{position:sticky;top:0;background:#eef2f7;padding:8px 10px;border-bottom:1px solid #d4dce7;text-align:left;font-weight:700}
+.nbd-table td{padding:8px 10px;border-bottom:1px solid #e5eaf1}
+.nbd-table .c{text-align:center;width:80px}
+.nbd-table .r{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.nbd-table tbody tr:nth-child(even){background:#f6f8fb}
+.nbd-row{cursor:pointer}.nbd-row:hover td{background:#dbeafe}
+.nbd-table tr.nbd-fxhead td{background:#eef1f6;color:#475569;font-weight:700;font-size:12px}
+.nbd-pos{color:#15803d}.nbd-neg{color:#be123c}.nbd-zero{color:#64748b}
+.nbd-table tr.nbd-total td{background:#e5efff;color:#000080;font-weight:700;border-top:2px solid #1f2937}
+
 /* ===== v0.8.43: MEKSOFTDATA düzenleme arayüzü ===== */
 .eform{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 14px}
 .ef{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--muted);min-width:0}
@@ -541,3 +556,26 @@ input[readonly]{background:#f8fafc;cursor:default}
 .reccode{font:700 20px/1.4 ui-monospace,Menlo,Consolas,monospace;letter-spacing:2px;text-align:center;padding:10px;border:2px dashed #15803d;border-radius:8px;background:#f0fdf4;user-select:all}
 .pendbadge{font-size:13px;font-weight:700;color:#9a3412;background:#ffedd5;border-color:#fdba74}
 .pendbadge.warn{background:#ff8c00;color:#fff;border-color:#ea580c}
+
+/* ---- İşlem Günlüğü penceresi (audit.js) ---- */
+.awrap{display:flex;flex-direction:column;flex:1;min-height:0;gap:8px}
+.afbar{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end}
+.afld{display:flex;flex-direction:column;gap:3px;font-size:12px;font-weight:600;color:var(--muted)}
+.afld select,.ainp{height:32px;border:1px solid var(--line2);border-radius:7px;padding:0 8px;background:#fff;font-size:12.5px;color:var(--text)}
+.ainp{width:112px}.ainp.wide{width:230px}
+.adate{position:relative;display:inline-flex;align-items:center;gap:4px}
+.adp{position:absolute;left:0;top:100%;width:1px;height:1px;opacity:0;pointer-events:none;border:0;padding:0}
+.acal{border:0;background:transparent;cursor:pointer;font-size:15px;padding:2px;line-height:1}
+.afbtns{display:flex;gap:6px;margin-left:auto}
+.btn.audit-filter{background:#1d4ed8;border-color:#1d4ed8;color:#fff}
+.btn.audit-filter:hover:not(:disabled){background:#4870e0;border-color:#4870e0}
+.btn.audit-excel,.btn.audit-excel.xl{background:#16a34a;border-color:#16a34a;color:#fff}
+.btn.audit-excel:hover:not(:disabled),.btn.audit-excel.xl:hover:not(:disabled){background:#42b46c;border-color:#42b46c}
+.dt tr.audit-fail td{background:#fee2e2;color:#9f1239}
+.dt tr.audit-del td{background:#fef3c7;color:#92400e}
+.win-foot .mid.ainfo{font-weight:400;text-align:left;font-size:12px}
+.adetail{display:grid;grid-template-columns:130px 1fr;gap:6px 12px;align-content:start;overflow:auto;font-size:13px}
+.adetail .akey{font-weight:700;color:var(--accent)}
+.adetail .aval{white-space:pre-wrap;word-break:break-word}
+.adetail .aval.mono{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px}
+body.mobile .afbar{gap:8px}body.mobile .afbtns{margin-left:0;width:100%}body.mobile .afbtns .btn{flex:1}

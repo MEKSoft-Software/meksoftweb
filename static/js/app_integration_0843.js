@@ -142,19 +142,21 @@ Pages.about = host => {
       h('div', { class: 'about-body' },
         h('h2', { id: 'about-brand-title', class: 'about-brand-title', style: { display: 'block', visibility: 'visible', opacity: '1', margin: '0 0 10px', fontSize: '16px', lineHeight: '1.3', fontWeight: '800', color: '#172554' } }, 'MEKSoft® Web Entegrasyon'),
         h('p', {}, 'Bu program, Yönetim Bilişim Sistemleri uzmanı Mehmet Engin KARATAŞ tarafından, OLAP, OLTP disiplinli ve SQL Lite sorgulama dili tasarımlı olarak Python programlama dilinde yazılmıştır.'),
-        h('p', {}, 'Yapı kurgusunda Google Cloud, Google Drive tabanında sunucusuz olarak başka bir bilgisayar, tablet ya da cep telefonundan ana programa online ya da offline bağlanmanızı, gözlem yapmanızı sağlayan mimari alt yapıda tasarlanmıştır. Böylece karar verici mekanizma gerçek zamanlı olarak verileri görebilmekte karar stratejilerini geliştirebilmektedir.'),
+        h('p', {}, 'Yapı kurgusunda Google Cloud, Google Drive tabanında sunucusuz olarak başka bir bilgisayar, tablet ya da cep telefonundan ana programa online ya da offline bağlanmanızı, gözlem yapmanızı sağlayan mimari alt yapıda tasarlanmıştır. Karar verici mekanizmaların gerçek zamanlı olarak verileri görebilmesi ve karar stratejilerini geliştirebilmesi hedeflenmiştir.'),
         h('p', {}, 'Kurumsal Kaynak Planlaması (ERP) İş Zekâsı vizyonuyla, analitik pivot, çapraz raporlama, gelişmiş grafik betimlemeli veri analizi ve stratejik karar destek sistemleri odaklı olarak üretilmiştir.')),
       h('div', { class: 'about-tiles' }, tile('TEKNOLOJİ', 'Python  •  SQL Lite  •  OLAP / OLTP', '#0f766e'), tile('ÇALIŞMA ODAĞI', 'ERP  •  Analitik Pivot  •  Çapraz Raporlama  •  Karar Destek Sistemi', '#4f46e5')),
       h('div', { class: 'about-foot' },
-        h('div', { class: 'about-brand' }, 'MEKSoft® Yazılım Geliştirme, İş Zekâsı ve Mühendislik Çözümleri 1997 - 2027', h('small', {}, 'MEKSoft® Software Development, Business Intelligence and Engineering Solutions'), h('small', {}, 'Geliştirici: Mehmet Engin Karataş')),
+        h('div', { class: 'about-brand' }, 'MEKSoft® Yazılım Geliştirme, İş Zekâsı ve Mühendislik Çözümleri 1997 - 2027', h('small', {}, 'MEKSoft® Software Development, Business Intelligence and Engineering Solutions'), h('small', {}, 'Management Information Systems Specialist Mehmet Engin KARATAŞ')),
         h('div', { class: 'about-pills' }, pill('in  LinkedIn', 'https://www.linkedin.com/in/mehmet-engin-karatas', '#e8f2ff', '#0a66c2'), pill('↗  Web Sitesi', 'https://teknostalji.my.canva.site/', '#e7f8f1', '#0f766e')))),
     box));
   App.cleanups.push(startAboutFx(hero, fx));
 };
 
 /* ---- yönlendirme ---- */
-async function go(id, push = true) {
+async function go(id, push = true, { keepView = false } = {}) {
   const page = $('#page'); Win.closeAll(); Popup.close(); Menu.close();
+  const prevScroll = keepView && App.current === id ? page.scrollTop : 0;
+  if (!keepView || App.current !== id) TabMemory.map.clear();
   App.cleanups.splice(0).forEach(f => { try { f(); } catch (e) { } });
   App.current = id; App.setSelection(App.selText(0, 0, 0, 0));
   $$('#nav button').forEach(b => b.classList.toggle('active', b.dataset.id === id));
@@ -162,8 +164,10 @@ async function go(id, push = true) {
   $('#sidebar').classList.remove('open');
   page.replaceChildren();
   if (push) { try { history.replaceState(null, '', '#' + id); } catch (e) { } }
+  TabMemory.restore = keepView;
   try { await Pages[id](page); } catch (e) { console.error(e); page.append(h('div', { class: 'note' }, 'Sayfa yüklenemedi: ' + e.message)); }
-  page.scrollTop = 0;
+  finally { TabMemory.restore = false; }
+  page.scrollTop = prevScroll;
 }
 
 /* ---- durum çubuğu (Drive eşitleme göstergesi) ---- */
@@ -184,7 +188,7 @@ function renderStatus(st) {
 async function afterDataChange() {
   App.cache.clear(); try { App.meta = await App.api('/api/meta'); } catch (e) { }
   const t = parseIso(App.meta.today); $('#today').textContent = `${pad2(t.d)}.${pad2(t.m)}.${t.y}`;
-  if (!Win.stack.length && Pages[App.current]) { toast('Veriler güncellendi.'); go(App.current, false); } else toast('Yeni veri var; pencereyi kapatınca güncellenir.');
+  if (!Win.stack.length && Pages[App.current]) { toast('Veriler güncellendi.'); go(App.current, false, { keepView: true }); } else toast('Yeni veri var; pencereyi kapatınca güncellenir.');
 }
 const pad2 = n => String(n).padStart(2, '0');
 async function refreshNow() {

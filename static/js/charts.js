@@ -60,7 +60,7 @@ const Ch = {
     return s + '</svg>';
   },
   /** pasta / simit: items [{label,value}] */
-  pie(items, { w = 600, h: hh = 400, title = '', donut = true, center = '', values = false } = {}) {
+  pie(items, { w = 600, h: hh = 400, title = '', donut = true, center = '', values = false, unit = 'TL', plain = false, boldValues = true } = {}) {
     items = items.filter(i => i.value > 0);
     const tot = sum(items, i => i.value);
     if (!tot) return Ch.empty(w, hh);
@@ -80,10 +80,10 @@ const Ch = {
     });
     if (donut && center) s += `<text x="${cx}" y="${cy - 2}" text-anchor="middle" font-size="12" fill="#64748b">Toplam</text><text x="${cx}" y="${cy + 16}" text-anchor="middle" font-weight="700" font-size="14" fill="#0f172a">${esc(center)}</text>`;
     if (values) { // özet listesi: ad + tutar (dar ekranda tutar adın altında)
-      const lx = w - legW + 6, two = legW < 300, step = two ? 32 : 20, money = v => `${fmt(v)} TL`;
+      const lx = w - legW + 6, two = legW < 300, step = two ? 32 : 20, money = v => `${plain ? String(Math.round(v)) : fmt(v)}${unit ? ' ' + unit : ''}`;
       const fit = Math.max(1, Math.floor((hh - top - 10) / step)), rows = items.length > fit ? Math.max(1, fit - 1) : items.length;
       const chars = Math.max(6, Math.floor((legW - 24 - (two ? 0 : 120)) / 7));
-      const amt = (y, v) => two ? `<text x="${lx + 18}" y="${y + 25}" fill="#0f172a" font-weight="700">${money(v)}</text>` : `<text x="${w - 6}" y="${y + 11}" text-anchor="end" fill="#0f172a" font-weight="700">${money(v)}</text>`;
+      const amt = (y, v) => two ? `<text x="${lx + 18}" y="${y + 25}" fill="#0f172a"${boldValues ? ' font-weight="700"' : ''}>${money(v)}</text>` : `<text x="${w - 6}" y="${y + 11}" text-anchor="end" fill="#0f172a"${boldValues ? ' font-weight="700"' : ''}>${money(v)}</text>`;
       items.slice(0, rows).forEach((it, i) => { const y = top + 8 + i * step; s += `<rect x="${lx}" y="${y}" width="12" height="12" rx="2" fill="${it.color || Ch.pal[i % Ch.pal.length]}"/><text x="${lx + 18}" y="${y + 11}" fill="#334155">${esc(Ch.trunc(it.label, chars))}</text>${amt(y, it.value)}`; });
       if (items.length > rows) { const y = top + 8 + rows * step; s += `<text x="${lx + 18}" y="${y + 11}" fill="#64748b">+ ${items.length - rows} diğer</text>${amt(y, sum(items.slice(rows), i => i.value))}`; }
     } else {

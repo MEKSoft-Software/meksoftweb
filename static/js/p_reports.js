@@ -305,10 +305,12 @@ function dimReport(p, kind, data, label, key) {
   });
   const fn = (w, hh) => {
     const src = (t.getSelected().length ? t.getSelected() : t.getView()).filter(r => !(exclUnspec && fk(r.cat).startsWith('belirtilmemi')) && r.tl > 0).sort((a, b) => b.tl - a.tl).slice(0, 20);
-    return `<div style="display:flex;gap:8px">${Ch.barH(src.map(r => ({ label: r.cat, value: r.tl })), { w: Math.floor(w * 0.55), h: hh, title: `${label} - TL`, color: isIncome() ? Ch.INC : Ch.EXP })}${Ch.pie(src.map(r => ({ label: r.cat, value: r.tl })), { w: Math.floor(w * 0.43), h: hh, title: 'Dağılım' })}</div>`;
+    return `<div style="display:flex;gap:8px">${Ch.barH(src.map(r => ({ label: r.cat, value: r.tl })), { w: Math.floor(w * 0.55), h: hh, title: `${label} - TL`, color: isIncome() ? Ch.INC : Ch.EXP })}${Ch.pie(src.map(r => ({ label: r.cat, value: r.tl })), { w: Math.floor(w * 0.43), h: hh, title: 'Dağılım', values: true, boldValues: false })}</div>`;
   };
   const isIncome = () => kind === 'income';
   const cb = chartBox(fn, `${label} Raporu`); t.o.onSelect = rows => { App.setSelection(selSummaryOf(rows)); cb.redraw && cb.redraw(); };
+  // Sütun filtresi uygulandığında / temizlendiğinde grafik anında yeni görünümle yeniden çizilir.
+  t.o.onView = () => { cb.redraw && cb.redraw(); };
   p.append(h('div', { class: 'titlebar' }, h('button', { class: 'btn', onclick: () => t.exportExcel(`${label}.xlsx`) }, 'Excel'), h('button', { class: 'btn dark', onclick: () => t.print(`${isIncome() ? 'Gelir' : 'Gider'} Raporu - ${label}`, '') }, 'PDF'), h('span', { class: 'muted' }, 'Satıra çift tıklayınca kayıtlar açılır; grafiğe çift tıklayınca büyür.')),
     h('div', { class: 'split', style: { marginTop: 0 } }, h('div', { class: 'box' }, t.host), h('div', { class: 'box' }, cb)));
 }
@@ -358,7 +360,8 @@ function pivotTab(p, kind, data) {
     if (rows.length === 1 && dc.length > 1) items = dc.map(c => ({ label: c.label, value: rows[0][c.key] })); else items = rows.map(r => ({ label: r.rkey, value: r.total }));
     items = items.filter(i => i.value > 0);
     if (!items.length) return toast('Pozitif tutar bulunamadı.');
-    openChartWindow(`Pivot Simit Grafik - ${isInc ? 'Gelir' : 'Gider'}`, (w, hh) => Ch.pie(items, { w, h: hh, title: `Pivot - ${val.value}`, center: fmt(sum(items, i => i.value)) }));
+    const isCnt = val.value === 'İŞLEM ADEDİ', unit = { 'TUTAR(TL)': 'TL', 'TUTAR(USD)': 'USD', 'TUTAR(EURO)': 'EURO' }[val.value] || 'adet';
+    openChartWindow(`Pivot Simit Grafik - ${isInc ? 'Gelir' : 'Gider'}`, (w, hh) => Ch.pie(items, { w, h: hh, title: `Pivot - ${val.value}`, center: isCnt ? String(Math.round(sum(items, i => i.value))) : fmt(sum(items, i => i.value)), values: true, unit, plain: isCnt }));
   };
   const clear = () => { rowPick.clear(); altPick.clear(); search.value = ''; query = ''; val.value = 'TUTAR(TL)'; colPickUpdate(); refresh(); };
   p.append(h('div', { class: 'titlebar' }, field('Satırlar', rowSel), field('Sütun alanı', colFieldSel), rp, altBtn, field('Değer', val), h('button', { class: 'btn donut', onclick: donut }, 'Simit Grafik'), h('button', { class: 'btn ghost', onclick: clear }, 'Filtreleri Temizle'), h('button', { class: 'btn dark', onclick: () => tbl && tbl.print(`${isInc ? 'Gelir' : 'Gider'} Pivot`, note.textContent) }, 'PDF Rapor'), h('button', { class: 'btn', onclick: () => tbl && tbl.exportExcel('Pivot.xlsx') }, 'Excel'), search), note, holder);

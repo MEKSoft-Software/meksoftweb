@@ -557,11 +557,15 @@ function searchBox(onInput, ph = 'Tüm sütunlarda ara...') {
   return i;
 }
 function rowMatches(row, q, keys) { if (!q) return true; return keys.some(k => fk(row[k]).includes(q)); }
+/** Otomatik veri güncellemesinde sayfa yeniden çizilirken açık alt sekmeleri hatırlar (kullanıcı bulunduğu sekmeden atılmaz). */
+const TabMemory = { map: new Map(), restore: false, page: null };
 function tabs(host, defs, { cls = '', start = 0, onChange } = {}) {
   const bar = h('div', { class: 'tabs ' + cls }), panes = h('div', { style: { display: 'contents' } });
   const built = new Map(); let active = -1;
+  const memKey = (App.current || '') + '#' + defs.map(d => d.label).join('|');
+  if (TabMemory.restore && TabMemory.map.has(memKey)) { const m = TabMemory.map.get(memKey); if (m >= 0 && m < defs.length) start = m; }
   const sel = i => {
-    active = i; $$('button', bar).forEach((b, j) => b.classList.toggle('active', j === i));
+    active = i; TabMemory.map.set(memKey, i); $$('button', bar).forEach((b, j) => b.classList.toggle('active', j === i));
     $$(':scope > .tabpane', panes).forEach(p => p.classList.add('hidden'));
     let p = built.get(i);
     if (!p) { p = h('div', { class: 'tabpane' + (defs[i].noscroll ? ' noscroll' : '') }); built.set(i, p); panes.append(p); defs[i].build(p); }

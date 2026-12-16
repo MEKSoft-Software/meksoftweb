@@ -6,6 +6,16 @@ const uniq = (arr, cmp = trCmp) => [...new Set(arr)].sort(cmp);
 function groupBy(rows, kf) { const m = new Map(); rows.forEach(r => { const k = kf(r); (m.get(k) || m.set(k, []).get(k)).push(r); }); return m; }
 
 /** Onay kutulu liste (arama + tümünü seç). setItems() seçili öğeleri korur, yeni öğeler işaretli gelir. */
+/* Telefon: filtre / ayar bloklarını katlanabilir yapar (masaüstünde görünmez, etkisizdir) */
+function mToggle(label, target, { open = false } = {}) {
+  const btn = h('button', { class: 'btn m-toggle', type: 'button' });
+  const upd = () => { btn.textContent = (target.classList.contains('m-collapsed') ? '▸ ' : '▾ ') + label; };
+  if (!open) target.classList.add('m-collapsed');
+  btn.onclick = () => { target.classList.toggle('m-collapsed'); upd(); };
+  upd(); return btn;
+}
+const isMob = () => document.body.classList.contains('mobile');
+
 function checkList(title, onChange, { height = 180 } = {}) {
   let items = [], known = new Set(); const selected = new Set();
   const search = h('input', { type: 'search', placeholder: 'Ara...', style: { width: '100%', marginBottom: '4px' } });
@@ -108,13 +118,17 @@ function detectInstruments(rows, kind, table, todayIso) {
   const now=todayIso||App.meta.today, found=[];
   rows.forEach(r=>{
     const type=String(r.type||''), statusRaw=String(r.collection_status||'');
-    if(!config.word.test(instFold(type))&&!config.word.test(instFold(statusRaw)))return;
+    // "Nakit olarak tahsil edildi. Nakit Kasaya İşle." ile işlenen çek/senet: ilk evrak türü (cash_original_type) korunur.
+    const cashColl=table==='income'&&Number(r.cash_collected||0)!==0&&!instFold(statusRaw).includes('kasada'), cashOrig=String(r.cash_original_type||'').trim();
+    const instType=cashColl&&cashOrig?cashOrig:type;
+    if(!config.word.test(instFold(instType))&&!config.word.test(instFold(statusRaw)))return;
     const direction=table==='income'?'Alınan':'Verilen', desc=String(r.description||''), entry=r.date_iso||'';
     const no=instFindNumber(desc,kind), extra=kind==='cek'?instBank(desc,r.person_name):(desc.match(/kefil\s*[:\-]?\s*([a-z][a-z ]{2,40})/i)||[])[1]||'';
     const due=instDue(desc,entry), days=due.due?Math.round((new Date(due.due+'T00:00:00')-new Date(now+'T00:00:00'))/86400000):null;
-    const status=instStatus(statusRaw,direction), timing=!due.due?'Vade yok':days<0?'Vadesi geçmiş':days<=7?'Yaklaşan':'Vadesi var';
+    const collected=table==='income'&&String(r.collection_date||'').trim()?(Edit.toIso(r.collection_date)||''):'';   // Tahsil Tarihi (durum Tahsil'e çevrildiği gün)
+    const status=cashColl?'Tahsil edildi':instStatus(statusRaw,direction), timing=!due.due?'Vade yok':days<0?'Vadesi geçmiş':days<=7?'Yaklaşan':'Vadesi var';
     if(direction==='Alınan'&&!['Bekliyor','Bankada'].includes(status)){} 
-    found.push({kind,table,id:r.id,direction,date_iso:entry,due_iso:due.due,days_left:days,timing,status,status_raw:statusRaw,type_raw:type,number:no.number,number_conf:no.confidence,extra,person:r.person_name||'',place:table==='income'?(r.district_person_task||''):(r.district_person||''),category:table==='income'?(r.infak_type||''):(r.expense_type1||''),source:r.source||'',budget_class:r.budget_class||'',tl:r.tl||0,usd:r.usd||0,eur:r.eur||0,description:desc});
+    found.push({kind,table,id:r.id,direction,date_iso:entry,collected_iso:collected,cash_collected:cashColl,due_iso:due.due,days_left:days,timing,status,status_raw:statusRaw,type_raw:type,number:no.number,number_conf:no.confidence,extra,person:r.person_name||'',place:table==='income'?(r.district_person_task||''):(r.district_person||''),category:table==='income'?(r.infak_type||''):(r.expense_type1||''),source:r.source||'',budget_class:r.budget_class||'',tl:r.tl||0,usd:r.usd||0,eur:r.eur||0,description:desc});
   });
   return found.sort((a,b)=>(a.status==='Bekliyor'?0:1)-(b.status==='Bekliyor'?0:1)||(b.date_iso||'').localeCompare(a.date_iso||''));
 }
@@ -157,10 +171,11 @@ function instrumentTracking(p, kind, incRows, expRows) {
     cardEls.forEach(c=>{const rs=group[c.key];c.count.textContent=rs.length;c.amount.textContent=`TL ${fmt(sum(rs,r=>r.tl))}${sum(rs,r=>r.usd)?' · USD '+fmt(sum(rs,r=>r.usd)):''}${sum(rs,r=>r.eur)?' · EURO '+fmt(sum(rs,r=>r.eur)):''}`;c.el.classList.toggle('selected',cardFilter.value===c.key);});
     T=new DataTable({rows:view,rowId:r=>r.table+':'+r.id,defaultSort:{key:'date',dir:-1},columns:[
       {key:'status',label:'Durum',width:110},{key:'timing',label:'Vade Durumu',width:120},{key:'direction',label:'Yön',width:80},
-      {key:'date',label:'İşlem Tarihi',type:'date',width:100,get:r=>r.date_iso,fmt:r=>dd(r.date_iso)},
-      {key:'due',label:'Vade',type:'date',width:100,get:r=>r.due_iso,fmt:r=>dd(r.due_iso)},
+      {key:'date',label:'İşlem Tarihi',type:'date',align:'c',width:100,get:r=>r.date_iso,fmt:r=>dd(r.date_iso)},
+      {key:'collect_date',label:'Tahsil Tarihi',type:'date',align:'c',width:100,get:r=>r.collected_iso,fmt:r=>dd(r.collected_iso)},
+      {key:'due',label:'Vade',type:'date',align:'c',width:100,get:r=>r.due_iso,fmt:r=>dd(r.due_iso)},
       {key:'days',label:'Kalan Gün',type:'num',align:'r',width:80,get:r=>r.days_left,fmt:r=>r.days_left==null?'':String(r.days_left)},
-      {key:'no',label:name+' No',width:120,get:r=>r.number+(r.number_conf==='tahmini'?' ?':'')},
+      {key:'no',label:name+' No',align:'c',width:120,get:r=>r.number+(r.number_conf==='tahmini'?' ?':'')},
       {key:'extra',label:isC?'Banka':'Kefil',width:140},{key:'person',label:'Kişi / Keşideci',width:170},
       {key:'place',label:'İlçe / Şahıs / Görev',width:160},{key:'category',label:'İnfak / Gider Tipi',width:140},
       {key:'tl',label:'TUTAR(TL)',type:'num',align:'r',width:115,fmt:r=>fmt(r.tl)},
@@ -174,7 +189,7 @@ function instrumentTracking(p, kind, incRows, expRows) {
   function detail(r){
     const body=h('div',{style:{lineHeight:1.7}},...[
       `${r.direction} ${name} · ${r.status}`,`${name} No: ${r.number||'—'}${r.number_conf==='tahmini'?' (tahmini)':''}`,`${isC?'Banka':'Kefil'}: ${r.extra||'—'}`,
-      `İşlem tarihi: ${dd(r.date_iso)||'—'}`,`Vade: ${dd(r.due_iso)||'—'}`,`Kalan gün: ${r.days_left==null?'—':r.days_left+' ('+r.timing+')'}`,
+      `İşlem tarihi: ${dd(r.date_iso)||'—'}`,`Tahsil tarihi: ${dd(r.collected_iso)||'—'}${r.cash_collected?" (nakit tahsil; Nakit Kasa'ya işlendi, evrak türü korunuyor)":''}`,`Vade: ${dd(r.due_iso)||'—'}`,`Kalan gün: ${r.days_left==null?'—':r.days_left+' ('+r.timing+')'}`,
       `Kişi / Keşideci: ${r.person||'—'}`,`İlçe / Şahıs / Görev: ${r.place||'—'}`,`Kayıt türü: ${r.table==='income'?'Gelir':'Gider'}`,
       `Bütçe kalem sınıfı: ${r.budget_class||'—'}`,`Kaynak: ${r.source||'—'}`,`Tutar: TL ${fmt(r.tl)}${r.usd?' · USD '+fmt(r.usd):''}${r.eur?' · EURO '+fmt(r.eur):''}`,
       `Kayıt no: ${r.id}`,`Açıklama: ${r.description||'—'}`].map(x=>h('div',{},x)));
@@ -276,8 +291,9 @@ function financialTab(p, inc, exp) {
   }
   const syncFilters = () => { infak.el.style.display = showI.checked ? '' : 'none'; t1.el.style.display = t2.el.style.display = showE.checked ? '' : 'none'; };
   showI.onchange = () => { syncFilters(); refresh(); }; showE.onchange = () => { syncFilters(); refresh(); };
+  const fin = h('div', { class: 'filters' }, h('div', { class: 'fcol' }, h('label', { class: 'chk' }, showI, 'Gelir'), h('label', { class: 'chk' }, showE, 'Gider')), infak.el, t1.el, t2.el, months.el);
   p.append(h('div', { class: 'titlebar' }, ...labels, h('button', { class: 'btn dark', onclick: () => t.print('Gelir / Gider Özeti', labels.map(l => l.textContent).join(' | ')) }, 'PDF'), h('button', { class: 'btn', onclick: () => t.exportExcel('GelirGiderOzeti.xlsx') }, 'Excel')),
-    h('div', { class: 'filters' }, h('div', { class: 'fcol' }, h('label', { class: 'chk' }, showI, 'Gelir'), h('label', { class: 'chk' }, showE, 'Gider')), infak.el, t1.el, t2.el, months.el),
+    mToggle('Filtreler (gelir / gider / tür / ay)', fin), fin,
     h('div', { class: 'split', style: { minHeight: '320px', marginTop: '8px' } }, h('div', { class: 'box' }, t.host), h('div', { class: 'box' }, cb)));
   syncFilters(); refresh();
 }
@@ -318,7 +334,7 @@ function pivotTab(p, kind, data) {
   const dims = DIMS[kind], names = dims.map(d => d[0]), keyOf = n => dims.find(d => d[0] === n)[1], isInc = kind === 'income';
   const rowSel = sel(names, names[0], () => { colField = names.find(n => keyOf(n) !== keyOf(rowSel.value)); rowPick.clear(); altPick.clear(); colFieldSel.value = colField; colPickUpdate(); refresh(); });
   let colField = names[1]; const colFieldSel = sel(names, colField, v => { colField = v; altPick.clear(); colPickUpdate(); refresh(); });
-  const rowPick = new Set(), altPick = new Set(); let valSel, query = '';
+  const rowPick = new Set(), altPick = new Set(); let valSel, query = '', lastHeat = null;
   const val = sel(['TUTAR(TL)', 'TUTAR(USD)', 'TUTAR(EURO)', 'İŞLEM ADEDİ'], 'TUTAR(TL)', () => refresh());
   const rowKeys = () => uniq(data.rows.map(r => nz(r[keyOf(rowSel.value)])));
   const colKeys = () => uniq(data.rows.filter(r => !rowPick.size || rowPick.has(nz(r[keyOf(rowSel.value)]))).map(r => nz(r[keyOf(colFieldSel.value)])));
@@ -346,12 +362,13 @@ function pivotTab(p, kind, data) {
     const tot = { rkey: 'GENEL TOPLAM', total: 0, __total: true }; cols.forEach((c, i) => { tot['c' + i] = sum(prow, r => r['c' + i]); }); tot.total = sum(prow, r => r.total);
     const T = new DataTable({
       rows: [...prow, tot], wide: true, rowId: r => r.rkey, numbering: true, theme: isInc ? 'income' : 'exp', rowClass: r => r.__total ? 'pivot-total' : '',
-      columns: [{ key: 'rkey', label: rowSel.value, width: 220 }, ...cols.map((c, i) => ({ key: 'c' + i, label: ck === 'date' ? dd(c) : c, type: 'num', align: 'r', width: 130, fmt: r => f(r['c' + i]) })), { key: 'total', label: `TOPLAM (${choice})`, type: 'num', align: 'r', width: 160, fmt: r => f(r.total), cls: () => 'strong' }],
+      columns: [{ key: 'rkey', label: rowSel.value, width: isMob() ? 130 : 220 }, ...cols.map((c, i) => ({ key: 'c' + i, label: ck === 'date' ? dd(c) : c, type: 'num', align: 'r', width: 130, fmt: r => f(r['c' + i]) })), { key: 'total', label: `TOPLAM (${choice})`, type: 'num', align: 'r', width: 160, fmt: r => f(r.total), cls: () => 'strong' }],
       onSelect: s => { const d = s.filter(r => !r.__total); App.setSelection(App.selText(d.length, choice === 'TUTAR(TL)' ? sum(d, r => r.total) : 0, choice === 'TUTAR(USD)' ? sum(d, r => r.total) : 0, choice === 'TUTAR(EURO)' ? sum(d, r => r.total) : 0)); },
       onDblClick: r => { if (r.__total) return; const recs = data.rows.filter(x => nz(x[rk]) === r.rkey && (!altPick.size || altPick.has(nz(x[ck])))); txDetailWindow(kind, `Pivot Detay - ${rowSel.value}: ${r.rkey}`, recs); },
       onContext: (rows, e, r) => [{ label: 'Kayıtları göster (çift tık)', onClick: () => !r.__total && txDetailWindow(kind, `Pivot Detay - ${r.rkey}`, data.rows.filter(x => nz(x[rk]) === r.rkey)) }],
     });
     T.o.sortFixTotal = true; tbl = T; holder.replaceChildren(T.host);
+    lastHeat = { rows: rkeys, cols: cols.map(c => ck === 'date' ? dd(c) : c), values: prow.map(r => cols.map((c, i) => r['c' + i])), count: choice === 'İŞLEM ADEDİ', choice, rowName: rowSel.value, colName: colFieldSel.value };
     note.textContent = `Satırlar: ${rowSel.value} | Sütun alanı: ${colFieldSel.value} | Sütunlar filtresi: ${rowPick.size ? [...rowPick].join(', ') : 'Tümü'} | Alt Kırılım: ${altPick.size ? [...altPick].join(', ') : 'Tümü'} | ${rkeys.length} satır | Değer: ${choice}. Genel toplamlar dahil.${other ? ' Çok fazla sütun olduğundan ilk 17 kalem ve Diğer kalemler gösteriliyor.' : ''}`;
   }
   const donut = () => {
@@ -363,14 +380,40 @@ function pivotTab(p, kind, data) {
     const isCnt = val.value === 'İŞLEM ADEDİ', unit = { 'TUTAR(TL)': 'TL', 'TUTAR(USD)': 'USD', 'TUTAR(EURO)': 'EURO' }[val.value] || 'adet';
     openChartWindow(`Pivot Simit Grafik - ${isInc ? 'Gelir' : 'Gider'}`, (w, hh) => Ch.pie(items, { w, h: hh, title: `Pivot - ${val.value}`, center: isCnt ? String(Math.round(sum(items, i => i.value))) : fmt(sum(items, i => i.value)), values: true, unit, plain: isCnt }));
   };
+  const heat = () => {
+    if (!lastHeat) return toast('Isı haritası için veri yok.');
+    const H0 = lastHeat, base = isInc ? [22, 163, 74] : [220, 38, 38];
+    const info = h('div', { class: 'muted', style: { margin: '4px 0' } }, 'Bir hücreye tıklayın.');
+    const byRow = h('input', { type: 'checkbox' });
+    const host = h('div', { style: { flex: 1, minHeight: 0, overflow: 'auto' } });
+    const f = v => H0.count ? String(Math.round(v)) : fmt(v);
+    const vals = H0.values.slice(0, 400);
+    function draw() {
+      const gmax = Math.max(0, ...vals.flat().map(Math.abs));
+      const tb = h('table', { style: { borderCollapse: 'collapse', fontSize: '12px' } });
+      tb.append(h('tr', {}, h('th', { title: H0.rowName + ' \\ ' + H0.colName, style: { padding: '4px 8px', position: 'sticky', top: 0, left: 0, background: 'var(--bg,#fff)', textAlign: 'left', maxWidth: '130px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', zIndex: 2 } }, H0.rowName), ...H0.cols.map(c => h('th', { style: { padding: '4px 8px', position: 'sticky', top: 0, background: 'var(--bg,#fff)', whiteSpace: 'nowrap' } }, c))));
+      vals.forEach((row, ri) => {
+        const mx = byRow.checked ? Math.max(0, ...row.map(Math.abs)) : gmax;
+        tb.append(h('tr', {}, h('th', { style: { padding: '4px 8px', textAlign: 'left', position: 'sticky', left: 0, background: 'var(--bg,#fff)', whiteSpace: 'nowrap' } }, H0.rows[ri]), ...row.map((v, ci) => {
+          const t = mx > 0 ? Math.min(1, Math.abs(v) / mx) : 0, col = base.map(b => Math.round(255 - t * (255 - b)));
+          return h('td', { style: { padding: '4px 8px', textAlign: 'right', background: `rgb(${col.join(',')})`, color: t > 0.6 ? '#fff' : '#111', cursor: 'pointer', border: '1px solid rgba(0,0,0,.08)', whiteSpace: 'nowrap' }, onclick: () => { info.textContent = `${H0.rows[ri]} × ${H0.cols[ci]} = ${f(v)}`; } }, v ? f(v) : '');
+        })));
+      });
+      host.replaceChildren(tb);
+    }
+    byRow.onchange = draw; draw();
+    const w = Win.open({ title: `Isı Haritası - ${isInc ? 'Gelir' : 'Gider'} (${H0.choice})`, width: 1100, height: 640, body: h('div', { style: { display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 } }, h('label', { style: { display: 'flex', gap: '6px', alignItems: 'center' } }, byRow, 'Satır bazında renklendir'), info, host, H0.values.length > 400 ? h('div', { class: 'muted' }, 'İlk 400 satır gösteriliyor.') : ''), foot: [h('span', { class: 'mid' }), h('button', { class: 'btn', onclick: () => w.close() }, 'Kapat')] });
+  };
   const clear = () => { rowPick.clear(); altPick.clear(); search.value = ''; query = ''; val.value = 'TUTAR(TL)'; colPickUpdate(); refresh(); };
-  p.append(h('div', { class: 'titlebar' }, field('Satırlar', rowSel), field('Sütun alanı', colFieldSel), rp, altBtn, field('Değer', val), h('button', { class: 'btn donut', onclick: donut }, 'Simit Grafik'), h('button', { class: 'btn ghost', onclick: clear }, 'Filtreleri Temizle'), h('button', { class: 'btn dark', onclick: () => tbl && tbl.print(`${isInc ? 'Gelir' : 'Gider'} Pivot`, note.textContent) }, 'PDF Rapor'), h('button', { class: 'btn', onclick: () => tbl && tbl.exportExcel('Pivot.xlsx') }, 'Excel'), search), note, holder);
+  const ctrl = h('div', { class: 'rp-ctrl' }, field('Satırlar', rowSel), field('Sütun alanı', colFieldSel), rp, altBtn, field('Değer', val), search);
+  p.append(h('div', { class: 'titlebar' }, mToggle('Ayarlar (satır / sütun / değer)', ctrl), ctrl, h('button', { class: 'btn donut', onclick: donut }, 'Simit Grafik'), h('button', { class: 'btn', onclick: heat }, 'Isı Haritası'), h('button', { class: 'btn ghost', onclick: clear }, 'Filtreleri Temizle'), h('button', { class: 'btn dark', onclick: () => tbl && tbl.print(`${isInc ? 'Gelir' : 'Gider'} Pivot`, note.textContent) }, 'PDF Rapor'), h('button', { class: 'btn', onclick: () => tbl && tbl.exportExcel('Pivot.xlsx') }, 'Excel')), note, holder);
   colField = names.find(n => keyOf(n) !== keyOf(rowSel.value)); colFieldSel.value = colField; refresh();
 }
 
 /* ---------------- Takip sekmeleri ortak çerçevesi ---------------- */
 function trackingShell(p, lists, content) {
-  p.append(h('div', { class: 'tracking' }, h('div', { class: 'filters' }, ...lists.map(l => l.el)), h('div', { class: 'results' }, content)));
+  const fl = h('div', { class: 'filters' }, ...lists.map(l => l.el));
+  p.append(h('div', { class: 'tracking' }, ...(lists.length ? [mToggle('Filtreler', fl)] : []), fl, h('div', { class: 'results' }, content)));
 }
 const incomeTxCols = () => txColumns(App.meta.income_fields);
 

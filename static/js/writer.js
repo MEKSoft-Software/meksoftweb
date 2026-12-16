@@ -149,7 +149,7 @@ const Writer = (() => {
       const ins = st.ops.find(o => o.kind === 'insert' && o.uid === op.ref.uid && !o.sent);
       if (ins) { Object.assign(ins.values, op.values); return persist(); }
     }
-    if (op.kind === 'update') {
+    if (op.kind === 'update' && !op.separate) {   // separate: masaüstünde ayrı UPDATE olarak uygulanması gereken işlem (ör. tetikleyici sonrası düzeltme)
       const prev = st.ops.find(o => o.kind === 'update' && !o.sent && o.table === op.table && sameRef(o.ref, op.ref));
       if (prev) { Object.assign(prev.values, op.values); return persist(); }
     }
@@ -175,8 +175,9 @@ const Writer = (() => {
     need(); const op = { kind: 'insert', table, uid, values: clean(values) };
     const id = applyLocal(op, uidMap); uidRev[table + ':' + id] = uid; record(op); return { id, uid };
   }
-  function update(table, id, values) {
+  function update(table, id, values, { separate = false } = {}) {
     need(); const op = { kind: 'update', table, ref: refFor(table, id), values: clean(values) };
+    if (separate) op.separate = true;
     if (!applyLocal(op, uidMap) && !R().scalar(`SELECT 1 FROM "${table}" WHERE id=?`, [id])) throw new Error('Kayıt bulunamadı (başka biri silmiş olabilir).');
     record(op);
   }

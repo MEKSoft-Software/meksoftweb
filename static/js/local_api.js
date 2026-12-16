@@ -139,16 +139,38 @@ const LocalApi = (() => {
   H.data = (table) => {
     if (!['income', 'expense'].includes(table)) throw new HttpError(404, 'Bilinmeyen işlem tablosu.');
     const rows = loadTransactions(table);
-    return { rows, fields: mapFields(FIELDS_BY_TABLE[table]), total: rows.length };
+    let fields = mapFields(FIELDS_BY_TABLE[table]);
+    // Masaüstü income_display_fields(): Gelirler tablosundaki "Kredi Kartı" sütunu TİP ile Çek-Senet Tahsil Durumu arasında görünür
+    // (form alanı değildir; kayıt sırasında Banka / Hesap seçiminden otomatik dolar).
+    if (table === 'income' && columns('income').includes('credit_card')) {
+      const pos = fields.findIndex(f => f.key === 'type');
+      fields = fields.slice(0, pos < 0 ? fields.length : pos + 1).concat([{ label: 'Kredi Kartı', key: 'credit_card' }], fields.slice(pos < 0 ? fields.length : pos + 1));
+    }
+    return { rows, fields, total: rows.length };
   };
 
+  /** Masaüstü _portfolio_instrument_totals: Çek-Senet Tahsil Durumu "Kasada" olan çek / senet gelirlerinin tutarları. */
+  function portfolioTotals() {
+    const out = { TL: 0, USD: 0, EURO: 0 };
+    if (!hasTable('income') || !columns('income').includes('collection_status')) return out;
+    const has = c => columns('income').includes(c);
+    const sel = ["COALESCE(\"type\",'') AS type", "COALESCE(\"collection_status\",'') AS st"].concat([['amount_tl', 'tl'], ['amount_usd', 'usd'], ['amount_eur', 'eur']].map(([c, a]) => has(c) ? `${reportAmountExpr(c)} AS ${a}` : `0 AS ${a}`)).join(', ');
+    for (const r of all(`SELECT ${sel} FROM income`)) {
+      if (!nbFold(r.st).includes('kasada')) continue;
+      const t = nbFold(r.type);
+      if (!(NB_WORD.cek.test(t) || NB_WORD.senet.test(t))) continue;
+      out.TL += Number(r.tl || 0); out.USD += Number(r.usd || 0); out.EURO += Number(r.eur || 0);
+    }
+    return out;
+  }
   H.dashboard = () => {
-    const totals = {};
+    const totals = {}, portfolio = portfolioTotals();
     for (const [cur, col] of [['TL', 'amount_tl'], ['USD', 'amount_usd'], ['EURO', 'amount_eur']]) {
       let inc = 0, exp = 0;
       if (hasTable('income')) inc = Number(scalar(`SELECT COALESCE(SUM(${reportAmountExpr(col)}),0) FROM income`) || 0);
       if (hasTable('expense')) exp = Number(scalar(`SELECT COALESCE(SUM(${reportAmountExpr(col)}),0) FROM expense`) || 0);
-      totals[cur] = { income: inc, expense: exp, net: inc - exp };
+      // Tahsil edilmemiş (Kasada) çek-senetler Toplam Gelir'e girmez; Net Bakiye portföy dahil elde bulunan tutarı göstermeye devam eder.
+      totals[cur] = { income: inc - portfolio[cur], expense: exp, net: inc - exp };
     }
     let pendingCount = 0; const rt = { TL: 0, USD: 0, EURO: 0 }; let reminders = [];
     if (hasTable('reminders')) {
@@ -172,9 +194,19 @@ const LocalApi = (() => {
 
   H.cash = () => {
     const entries = [];
+    // Nakit Kasa'dan kaldırılan (gizlenen) kayıtlar: masaüstü cash_excluded_records tablosu.
+    const excluded = new Set();
+    if (hasTable('cash_excluded_records')) for (const x of all('SELECT transaction_table, transaction_id FROM cash_excluded_records')) excluded.add(`${x.transaction_table}_${x.transaction_id}`);
     for (const [table, label, sign, order] of [['income', 'Gelir (+)', 1, 0], ['expense', 'Gider (-)', -1, 1]]) {
-      for (const r of loadTransactions(table)) {
-        if (filterKey(r.type) !== 'nakit') continue;
+      for (const r0 of loadTransactions(table)) {
+        if (excluded.has(`${table}_${r0.id}`)) continue;
+        // "Nakit olarak tahsil edildi. Nakit Kasaya İşle." ile işlenen çek/senet: Gelirler'de asıl türü (Çek/Senet) korunur,
+        // Nakit Kasa'da Nakit hareketi olarak ve tahsil tarihiyle görünür.
+        const cashColl = table === 'income' && Number(r0.cash_collected || 0) !== 0 && !nbFold(r0.collection_status).includes('kasada');
+        if (filterKey(r0.type) !== 'nakit' && !cashColl) continue;
+        const r = { ...r0 };
+        if (cashColl) r.type = 'Nakit';
+        if (table === 'income') { const cd = pyStr(r0.collection_date).trim(); if (cd) { r.date = cd; r.date_iso = isoOrRaw(cd); } }
         entries.push([normalizeDate(r.date) || '9999-12-31', parseInt(r.id, 10), order, table, label, sign, r]);
       }
     }
@@ -248,9 +280,23 @@ const LocalApi = (() => {
       for (const r of all(`SELECT account_id, COALESCE(SUM(${reportAmountExpr('amount_tl')}),0) tl, COALESCE(SUM(${reportAmountExpr('amount_usd')}),0) usd, COALESCE(SUM(${reportAmountExpr('amount_eur')}),0) eur FROM "${table}" WHERE account_id IS NOT NULL GROUP BY account_id`))
         totals[table + '|' + r.account_id] = [Number(r.tl), Number(r.usd), Number(r.eur)];
     }
+    // Tahsil olmuş Kredi Kartı gelirleri, kayıt anında bağlı oldukları bankanın bakiyesine yansır (masaüstü _card_tahsil_bank_map).
+    for (const info of cardTahsilMap().values()) {
+      if (info.account === info.bank) continue;
+      for (const [accId, factor] of [[info.account, -1], [info.bank, 1]]) {
+        if (accId == null) continue;
+        const cur = totals['income|' + accId] || [0, 0, 0];
+        totals['income|' + accId] = cur.map((v, i) => v + factor * info.amounts[i]);
+      }
+    }
+    // Kredi Kartı hesapları: Çek-Senet Tahsil Durumu "Tahsil" olan gelirler bakiye yazmaz (masaüstü _card_income_status_filter).
+    const cardInc = {};
+    const cardFilter = hasTable('income') && columns('income').includes('collection_status') && columns('income').includes('account_id');
+    if (cardFilter) for (const r of all(`SELECT account_id, COALESCE(SUM(${reportAmountExpr('amount_tl')}),0) tl, COALESCE(SUM(${reportAmountExpr('amount_usd')}),0) usd, COALESCE(SUM(${reportAmountExpr('amount_eur')}),0) eur FROM "income" WHERE account_id IS NOT NULL AND NOT ${collectedSql('collection_status')} GROUP BY account_id`))
+      cardInc[r.account_id] = [Number(r.tl), Number(r.usd), Number(r.eur)];
     const rows = all('SELECT * FROM accounts ORDER BY id ASC').map(r => {
       const idx = currencyIndex(r.currency);
-      const inc = (totals['income|' + r.id] || [0, 0, 0])[idx], exp = (totals['expense|' + r.id] || [0, 0, 0])[idx];
+      const inc = (cardFilter && isCardText(r.name) ? (cardInc[r.id] || [0, 0, 0]) : (totals['income|' + r.id] || [0, 0, 0]))[idx], exp = (totals['expense|' + r.id] || [0, 0, 0])[idx];
       const opening = fnum(r.opening_balance || 0);
       return { id: r.id, name: r.name || '', kind: r.kind || '', currency: r.currency || '', account_number: (acols.has('account_number') ? r.account_number : '') || '',
         opening_balance: opening, note: r.note || '', current: opening + inc - exp };
@@ -263,17 +309,54 @@ const LocalApi = (() => {
     if (!account) throw new HttpError(404, 'Hesap bulunamadı.');
     const currency = pyStr(account.currency || 'TL').toUpperCase(), keys = AMOUNT_KEYS;
     const incT = [0, 0, 0], expT = [0, 0, 0], entries = [];
+    // Kredi Kartı hesabında yalnızca Çek-Senet Tahsil Durumu "Provizyon" olan kayıtlar listelenir ve özete girer (masaüstü _card_provizyon_filter).
+    const isCard = isCardText(account.name);
+    const provFilter = table => (!columns(table).includes('collection_status') ? ' AND 0'
+      : " AND lower(replace(replace(COALESCE(collection_status,''),'İ','i'),'ı','i')) LIKE '%provizyon%'");
+    const cardMap = isCard ? new Map() : cardTahsilMap();
     for (const [table, kind, sign, tot] of [['income', 'Gelir (+)', 1, incT], ['expense', 'Gider (-)', -1, expT]]) {
       if (!hasTable(table) || !columns(table).includes('account_id')) continue;
-      keys.forEach((k, i) => { tot[i] = Number(scalar(`SELECT COALESCE(SUM(${reportAmountExpr(k)}),0) FROM "${table}" WHERE account_id=?`, [id]) || 0); });
-      for (const r of all(`SELECT * FROM "${table}" WHERE account_id=? ORDER BY date DESC,id DESC`, [id]))
+      const extra = isCard ? provFilter(table) : '';
+      keys.forEach((k, i) => { tot[i] = Number(scalar(`SELECT COALESCE(SUM(${reportAmountExpr(k)}),0) FROM "${table}" WHERE account_id=?${extra}`, [id]) || 0); });
+    }
+    // Tahsil olmuş Kredi Kartı geliri bu bankaya aitse gelire eklenir; başka bankaya aitse çıkarılır.
+    for (const info of cardMap.values()) {
+      if (info.account === info.bank) continue;
+      const factor = info.bank === Number(id) ? 1 : (info.account === Number(id) ? -1 : 0);
+      keys.forEach((k, i) => { incT[i] += factor * info.amounts[i]; });
+    }
+    for (const [table, kind, sign] of [['income', 'Gelir (+)', 1], ['expense', 'Gider (-)', -1]]) {
+      if (!hasTable(table) || !columns(table).includes('account_id')) continue;
+      let rows = all(`SELECT * FROM "${table}" WHERE account_id=?${isCard ? provFilter(table) : ''} ORDER BY date DESC,id DESC`, [id]);
+      if (table === 'income' && cardMap.size) {
+        rows = rows.filter(r => { const inf = cardMap.get('income_' + r.id); return !(inf && inf.bank !== Number(id)); });
+        for (const inf of cardMap.values()) if (inf.bank === Number(id) && inf.account !== Number(id)) { const x = one('SELECT * FROM "income" WHERE id=?', [inf.id]); if (x) rows.push(x); }
+      }
+      for (const r of rows)
         entries.push({ transaction_table: table, transaction_id: r.id, date: isoOrRaw(r.date), direction: kind, description: r.description || '', person_name: r.person_name || '',
           tl: sign * num(r.amount_tl), usd: sign * num(r.amount_usd), eur: sign * num(r.amount_eur) });
     }
     entries.sort((a, b) => -cmpStr(pyStr(a.date), pyStr(b.date)));
     const opening = fnum(account.opening_balance || 0), idx = currencyIndex(currency);
     const balances = [0, 1, 2].map(i => incT[i] - expT[i] + (i === idx ? opening : 0));
-    return { account: cleanRow(account), rows: entries, opening, currency, income_totals: incT, expense_totals: expT, balances };
+    return { account: cleanRow(account), rows: entries, opening, currency, income_totals: incT, expense_totals: expT, balances, is_card: isCard };
+  };
+  /** Kredi Kartı hesabının "Tüm Kredi Kartı Hareketleri" düğmesi (masaüstü show_all_card_movements):
+      Gelirler'de "Kredi Kartı" sütununda, Giderler'de TİP'inde "Kredi Kartı" geçen tüm kayıtlar. */
+  H.cardMovements = () => {
+    const entries = [];
+    for (const [table, kind, sign] of [['income', 'Gelir (+)', 1], ['expense', 'Gider (-)', -1]]) {
+      if (!hasTable(table)) continue;
+      const cols = columns(table);
+      for (const r of all(`SELECT * FROM "${table}" ORDER BY date DESC,id DESC`)) {
+        if (table === 'income') { if (!isCardText(cols.includes('credit_card') ? r.credit_card : '')) continue; }
+        else if (!isCardText(r.type)) continue;
+        entries.push({ transaction_table: table, transaction_id: r.id, date: isoOrRaw(r.date), direction: kind, description: r.description || '', person_name: r.person_name || '',
+          tl: sign * num(r.amount_tl), usd: sign * num(r.amount_usd), eur: sign * num(r.amount_eur) });
+      }
+    }
+    entries.sort((a, b) => -cmpStr(pyStr(a.date), pyStr(b.date)));
+    return { rows: entries };
   };
 
   H.reminders = () => {
@@ -580,17 +663,68 @@ const LocalApi = (() => {
     }
     return { rows: Object.keys(totals).sort((a, b) => cmpStr(a.toLowerCase(), b.toLowerCase())).map(type => ({ type, income: totals[type].income, expense: totals[type].expense })) };
   };
-  /* Net Bakiye kartı (çift tıklama): Net TL dağılımı. Masaüstü _net_tl_distribution karşılığı.
-     Her kayıt tek kaleme girer; kalemlerin toplamı karttaki Net TL'ye eşittir. Öncelik:
-     TİP çek/senet (Tahsil Durumu "Kasada" ise Çek/Senet, değilse kasada olmayan çek-senet) > kredi kartı (KAYNAK veya TİP) > "Şahıs" ile başlayan KAYNAK/TİP/hesap adı (IBAN aranmaz) > bağlı hesap (IBAN dolu: banka;
-     IBAN boş: nakit/kasa ise nakit, değilse diğer). Hesaba bağlanmamış kayıt: IBAN'lı hesap adı > nakit > banka/havale/EFT > diğer. Gider eksi işaretle toplanır. */
-  const NB_BUCKETS = [['cek', 'Çek'], ['senet', 'Senet'],
-    ['sahis', 'Şahıs Hesaplarında ki Para'], ['kredi', 'Kredi Kartı (provizyon)'], ['banka', 'Bankalardaki para'], ['nakit', 'Nakit'],
-    ['kasadisi', 'Kasada olmayan çek-senet (tahsil vb.)'], ['diger', 'Diğer (TİP belirsiz vb.)']];
+  /* Net Bakiye kartı (çift tıklama): Net TL dağılımı. Masaüstü _net_tl_distribution karşılığı (v0.8.56 ile masaüstüyle birebir).
+     Her kayıt yalnızca BİR kaleme girer. Öncelik sırası:
+       1) Çek-Senet Tahsil Durumu "Provizyon"                              -> Kredi Kartı (provizyon)  (kaynak / TİP'e bakılmaz)
+       1b) Tahsil olmuş Kredi Kartı geliri (cardTahsilMap)               -> Bankalar da ki Para (bağlı hesap "Şahıs" ise Şahıs Banka Hs.)
+       2) Nakit Kasaya işlenmiş (cash_collected) ve durumu "Kasada" değil çek/senet -> Nakit
+       3) TİP'inde çek / senet: durum "Kasada" ise Çek / Senet; değilse dağılıma HİÇ girmez
+       4) KAYNAK, TİP veya bağlı hesap adı "Şahıs" ile başlıyorsa (IBAN aranmaz) -> Şahıs Banka Hs.
+       5) Bağlı hesap: IBAN dolu -> Banka (adı "Şahıs"la başlıyorsa Şahıs); IBAN boş -> nakit/kasa ise Nakit, değilse Banka
+       6) Hesaba bağlanmamış: IBAN'lı hesap adı eşleşirse Banka/Şahıs > TİP nakit: Nakit > banka/havale/EFT: Banka > geri kalan: Banka
+     "Diğer" satırı yoktur. KAYNAĞI "Kredi Kartı" olan ve Banka'ya düşen kayıtlar hiçbir kaleme girmez. Gider eksi işaretle toplanır. */
+  const NB_BUCKETS = [['cek', 'Çek'], ['senet', 'Senet'], ['sahis', 'Şahıs Banka Hs.'], ['kredi', 'Kredi Kartı (provizyon)'], ['banka', 'Bankalar da ki Para'], ['nakit', 'Nakit']];
   const nbFold = s => stripMarks(pyStr(s).replace(/İ/g, 'i').replace(/I/g, 'ı').toLowerCase()).replace(/ı/g, 'i');
-  const NB_WORD = { cek: /(?:^|[^a-z])cek(?:ler|i|in|e|leri)?(?:$|[^a-z])/, senet: /(?:^|[^a-z])senet(?:ler|i|in|e|leri)?(?:$|[^a-z])/ };
+  /* ---- Kredi Kartı (masaüstü _is_credit_card_text / _collected_status_sql / _card_tahsil_bank_map) ---- */
+  const isCardText = t => NB_CARD_SRC.test(nbFold(t));   // "Yapı Kredi" gibi banka adları eşleşmez
+  const collectedFold = t => { const f = nbFold(t); return f.includes('tahsil') && !f.includes('tahsilde') && !f.includes('tahsile'); };
+  const collectedSql = ref => { const f = `lower(replace(replace(COALESCE(${ref},''),'İ','i'),'ı','i'))`; return `(${f} LIKE '%tahsil%' AND ${f} NOT LIKE '%tahsilde%' AND ${f} NOT LIKE '%tahsile%')`; };
+  /** Tahsil olmuş Kredi Kartı gelirlerinin etkin banka hesabı. Anahtar "income_<id>"; değer { id, bank, account, amounts:[tl,usd,eur] }.
+      Banka sırası: kayıt anında saklanan banka (bank_account_id) -> Banka / Hesap'ta seçili banka -> TİP'te adı geçen banka -> kaynak / açıklamada adı geçen banka. */
+  function cardTahsilMap() {
+    const result = new Map();
+    try {
+      if (!hasTable('accounts') || !hasTable('income')) return result;
+      const icols = new Set(columns('income'));
+      if (!icols.has('collection_status')) return result;
+      const accounts = new Map();
+      for (const a of all('SELECT * FROM accounts ORDER BY id ASC')) accounts.set(Number(a.id), [pyStr(a.name), pyStr(a.currency || 'TL').toUpperCase()]);
+      if (!accounts.size) return result;
+      const cardIds = new Set(); accounts.forEach(([name], id) => { if (isCardText(name)) cardIds.add(id); });
+      const bankCol = icols.has('bank_account_id') ? '"bank_account_id"' : 'NULL';
+      const rows = all(`SELECT id, ${icols.has('account_id') ? 'account_id' : 'NULL AS account_id'}, ${bankCol} AS stored_bank, COALESCE(type,'') AS type, COALESCE(source,'') AS source, COALESCE(description,'') AS description, COALESCE(collection_status,'') AS collection_status, ${reportAmountExpr('amount_tl')} AS tl, ${reportAmountExpr('amount_usd')} AS usd, ${reportAmountExpr('amount_eur')} AS eur FROM income`);
+      const WANTED = [['TL', 'TRY', '₺'], ['USD', '$'], ['EURO', 'EUR', '€']];
+      const bankFromText = (text, ci) => {
+        const tk = filterKey(text); if (!tk) return null;
+        const matches = [];
+        for (const [aid, [name, cur]] of accounts) { if (cardIds.has(aid)) continue; const nk = filterKey(name); if (nk && tk.includes(nk)) matches.push([aid, cur]); }
+        if (!matches.length) return null;
+        const same = matches.filter(m => WANTED[ci].includes(m[1]));
+        return (same.length ? same : matches)[0][0];
+      };
+      for (const r of rows) {
+        const accountId = r.account_id != null && accounts.has(Number(r.account_id)) ? Number(r.account_id) : null;
+        const typeFold = nbFold(r.type), statusFold = nbFold(r.collection_status);
+        const isCard = isCardText(r.type) || isCardText(r.source) || (accountId != null && cardIds.has(accountId));
+        if (!isCard || statusFold.includes('provizyon')) continue;
+        const collected = [statusFold, typeFold].some(t => t.includes('tahsil') && !t.includes('tahsilde') && !t.includes('tahsile'));
+        if (!collected) continue;
+        const amounts = [Number(r.tl || 0), Number(r.usd || 0), Number(r.eur || 0)];
+        let ci = amounts.findIndex(v => Math.abs(v) > 0); if (ci < 0) ci = 0;
+        let bank = null; const stored = r.stored_bank == null || r.stored_bank === '' ? null : Number(r.stored_bank);
+        if (stored != null && accounts.has(stored) && !cardIds.has(stored)) bank = stored;
+        else if (accountId != null && !cardIds.has(accountId)) bank = accountId;
+        else bank = bankFromText(r.type, ci) ?? bankFromText(r.source + ' ' + r.description, ci);
+        result.set('income_' + r.id, { id: r.id, bank, account: accountId, amounts });
+      }
+    } catch (e) { /* eski veritabanı: eşleme yok */ }
+    return result;
+  }
+  const NB_WORD = { cek: /(?:^|[^a-z])cek(?:ler|i|leri)?(?:$|[^a-z])/, senet: /(?:^|[^a-z])senet(?:ler|i|leri)?(?:$|[^a-z])/ };
+  const NB_CARD_SRC = /(?:^|[^a-z])kredi\s*kart/;
   /** Her kaydı tek kaleme koyar; { kovalar, üyeler } döner (üyeler: kalem -> ["income_5", ...]). */
   function nbClassify() {
+    const cardMap = cardTahsilMap();
     const buckets = {}, members = {}; NB_BUCKETS.forEach(([k]) => { buckets[k] = { amount: 0, count: 0 }; members[k] = []; });
     const fx = { usd: { amount: 0, count: 0 }, eur: { amount: 0, count: 0 } }; members.usd = []; members.eur = [];
     // Banka / Hesaplar: IBAN'ı dolu kayıtlar banka (adı "Şahıs" ile başlayanlar şahıs banka hesabı) sayılır.
@@ -606,33 +740,40 @@ const LocalApi = (() => {
       const cols = new Set(columns(table));
       const sel = ['id', cols.has('account_id') ? '"account_id"' : 'NULL AS account_id', cols.has('type') ? '"type"' : "'' AS type", cols.has('source') ? '"source"' : "'' AS source",
         cols.has('collection_status') ? '"collection_status"' : "'' AS collection_status",
+        cols.has('cash_collected') ? 'COALESCE("cash_collected",0) AS cash_collected' : '0 AS cash_collected',
         cols.has('amount_tl') ? `${reportAmountExpr('amount_tl')} AS a_tl` : '0 AS a_tl',
         cols.has('amount_usd') ? `${reportAmountExpr('amount_usd')} AS a_usd` : '0 AS a_usd',
         cols.has('amount_eur') ? `${reportAmountExpr('amount_eur')} AS a_eur` : '0 AS a_eur'].join(', ');
       for (const r of all(`SELECT ${sel} FROM "${table}"`)) {
-        const type = nbFold(r.type), source = nbFold(r.source);
+        const type = nbFold(r.type), source = nbFold(r.source), status = nbFold(r.collection_status);
         const account = r.account_id == null ? null : accounts.get(Number(r.account_id));
-        const isCard = s => s.includes('kredi') && s.includes('kart');
-        let k;
         const names = [source.trim(), type.trim(), account ? account.text.trim() : ''];
         const isCek = NB_WORD.cek.test(type), isSenet = NB_WORD.senet.test(type);
-        if (isCek || isSenet) k = nbFold(r.collection_status).includes('kasada') ? (isCek ? 'cek' : 'senet') : 'kasadisi';
-        else if (isCard(source) || isCard(type) || (type.includes('kart') && !type.includes('banka'))) k = 'kredi';
+        let k;
+        const cardInfo = table === 'income' ? cardMap.get('income_' + r.id) : null, cardTahsil = !!cardInfo;
+        if (status.includes('provizyon')) k = 'kredi';
+        else if (cardTahsil) {
+          // Kredi Kartı kaydı "Tahsil" olduysa tutar bankaya geçmiştir: Bankalar da ki Para'ya (adı "Şahıs" ile başlayan hesaba bağlıysa Şahıs Banka Hs.'ye) eklenir.
+          const bi = cardInfo.bank != null ? accounts.get(cardInfo.bank) : null;
+          k = bi && bi.group === 'sahis' ? 'sahis' : 'banka';
+        }
+        else if (num(r.cash_collected) >= 1 && !status.includes('kasada')) k = 'nakit';
+        else if (isCek || isSenet) { if (!status.includes('kasada')) continue; k = isCek ? 'cek' : 'senet'; }
         else if (names.some(n => n.startsWith('sahis'))) k = 'sahis';
         else if (account) {
           if (account.hasIban) k = account.group;
-          else if (isCard(account.text)) k = 'kredi';
           else if (type.includes('nakit') || account.text.includes('nakit') || /\bkasa\b/.test(account.text)) k = 'nakit';
-          else k = 'diger';
+          else k = 'banka';
         } else { // hesaba bağlanmamış kayıt
           const matched = ibanNames.filter(([re]) => re.test(source) || re.test(type)).map(m => m[1]);
           if (matched.length) k = matched.includes('sahis') ? 'sahis' : 'banka';
           else if (type.includes('nakit')) k = 'nakit';
-          else if (['banka', 'havale', 'eft'].some(w => type.includes(w))) k = 'banka';
-          else k = 'diger';
+          else k = 'banka';
         }
-        buckets[k].amount += sign * Number(r.a_tl || 0); buckets[k].count += 1; members[k].push(`${table}_${r.id}`);
-        for (const f of ['usd', 'eur']) { const a = sign * Number(r['a_' + f] || 0); if (Math.abs(a) >= 0.005) { fx[f].amount += a; fx[f].count += 1; members[f].push(`${table}_${r.id}`); } }
+        // Kaynağı (GELDİĞİ KAYNAK) "Kredi Kartı" olan kayıtlar "Bankalardaki para"ya girmez.
+        if (k === 'banka' && !cardTahsil && NB_CARD_SRC.test(source)) continue;
+        buckets[k].amount += sign * num(r.a_tl); buckets[k].count += 1; members[k].push(`${table}_${r.id}`);
+        for (const f of ['usd', 'eur']) { const a = sign * num(r['a_' + f]); if (Math.abs(a) >= 0.005) { fx[f].amount += a; fx[f].count += 1; members[f].push(`${table}_${r.id}`); } }
       }
     }
     return { buckets, members, fx };
@@ -671,6 +812,40 @@ const LocalApi = (() => {
     rows.reverse(); const n = rows.length; rows.forEach((r, i) => { r.no = n - i; });
     return { key, label: def[1], rows, summary: { income: totals.income, expense: totals.expense } };
   };
+  /** "Bankalar da ki Para" kaleminin Tutar (TL) bilgisini hesaplara göre dağıtır (masaüstü show_bank_money_distribution).
+      Tutarlar Net TL Dağılımı'ndaki kalemle aynı kayıt kümesinden ve aynı kuralla (gelir +, gider -) hesaplanır; satırların toplamı kalemin tutarına eşittir. */
+  H.bankMoneyDistribution = () => {
+    const wanted = new Set(nbClassify().members.banka), accounts = new Map();
+    if (hasTable('accounts')) for (const a of all('SELECT * FROM accounts ORDER BY id ASC')) accounts.set(Number(a.id), [pyStr(a.name), pyStr(a.account_number), pyStr(a.currency)]);
+    const bankForType = typeText => {
+      const tk = filterKey(typeText || ''); if (!tk) return null;
+      const matches = [];
+      for (const [aid, [name, , cur]] of accounts) { if (isCardText(name)) continue; const nk = filterKey(name); if (nk && (tk.includes(nk) || nk.includes(tk))) matches.push([aid, cur]); }
+      if (!matches.length) return null;
+      const tl = matches.filter(m => ['TL', 'TRY', '₺'].includes(pyStr(m[1] || 'TL').toUpperCase()));
+      return (tl.length ? tl : matches)[0][0];
+    };
+    const cardMap = cardTahsilMap(), groups = new Map();
+    for (const [table, sign] of [['income', 1], ['expense', -1]]) {
+      if (!hasTable(table)) continue;
+      const cols = new Set(columns(table));
+      for (const r of all(`SELECT id, ${cols.has('account_id') ? 'account_id' : 'NULL AS account_id'}, COALESCE(type,'') AS type, ${reportAmountExpr('amount_tl')} AS a FROM "${table}"`)) {
+        if (!wanted.has(`${table}_${r.id}`)) continue;
+        let accountId = r.account_id != null && accounts.has(Number(r.account_id)) ? Number(r.account_id) : null;
+        const mapped = table === 'income' ? cardMap.get('income_' + r.id) : null;
+        if (mapped) accountId = mapped.bank;   // Tahsil olmuş Kredi Kartı kaydı: bağlı olduğu bankanın satırına eklenir
+        else if (accountId != null && isCardText(accounts.get(accountId)[0])) { const b = bankForType(r.type); if (b != null) accountId = b; }
+        const e = groups.get(accountId) || [0, 0]; e[0] += sign * num(r.a); e[1] += 1; groups.set(accountId, e);
+      }
+    }
+    const rows = [...groups.entries()].filter(([a]) => a != null).map(([a, v]) => { const x = accounts.get(a); return { name: x[0], number: x[1], currency: x[2] || 'TL', amount: v[0], count: v[1] }; })
+      .sort((a, b) => cmpStr(nbFold(a.name), nbFold(b.name)));
+    if (groups.has(null)) rows.push({ name: 'Hesaba bağlı olmayan kayıtlar', number: '', currency: '', amount: groups.get(null)[0], count: groups.get(null)[1] });
+    return { rows };
+  };
+  /** Adı "Şahıs" ile başlayan hesapların kalan bakiyesi (Banka / Hesaplar'daki "Güncel Bakiye" ile aynı). Masaüstü show_sahis_account_balances. */
+  H.sahisBalances = () => ({ rows: H.accounts().rows.filter(a => nbFold(a.name).trim().replace(/\s+/g, ' ').startsWith('sahis'))
+    .map(a => ({ name: a.name, number: a.account_number || '', currency: a.currency || 'TL', balance: a.current })) });
   const NB_FIELDS = ['source', 'type', 'collection_status', 'infak_type', 'expense_type1', 'expense_type2', 'plate', 'unit', 'district_person_task', 'district_person', 'budget_class', 'person_name', 'description'];
   function displayDate(v) {
     v = pyStr(v).trim(); let m = /^(\d{4})-(\d{2})-(\d{2})/.exec(v);
@@ -678,12 +853,14 @@ const LocalApi = (() => {
     m = /^(\d{2})-(\d{2})-(\d{4})$/.exec(v); if (m && validYmd(+m[3], +m[2], +m[1])) return `${m[1]}.${m[2]}.${m[3]}`;
     return v;
   }
-  H.netBalanceType = ({ name }) => {
-    const rows = [];
+  /* dist verilirse (Net TL Dağılımı kalemi: cek, senet, sahis, kredi, banka, nakit, usd, eur) TİP yerine o kaleme giren kayıtlar listelenir
+     (masaüstü show_net_balance_type_movements(member_keys=...)); name yalnızca başlıkta görünür. */
+  H.netBalanceType = ({ name, dist }) => {
+    const rows = []; const wanted = dist ? new Set((nbClassify().members[dist]) || []) : null;
     for (const [table, kind, sign] of [['income', 'Gelir', 1], ['expense', 'Gider', -1]]) {
       if (!hasTable(table)) continue;
       for (const r of all(`SELECT *, ${nbSelect(table, 'calc_')} FROM "${table}"`)) {
-        if (nbType(r.type) !== name) continue;
+        if (wanted ? !wanted.has(`${table}_${r.id}`) : nbType(r.type) !== name) continue;
         const o = { id: r.id, table, kind, raw_date: pyStr(r.date), date_disp: displayDate(r.date), date_iso: isoOrRaw(r.date) };
         for (const f of NB_FIELDS) o[f] = r[f] == null ? '' : String(r[f]);
         AMOUNT_KEYS.forEach(c => { const a = Number(r['calc_' + c] || 0); o[c] = a ? sign * a : 0; });
@@ -712,6 +889,7 @@ const LocalApi = (() => {
     if (p === '/api/parties/lookup') return H.partyLookup(q);
     if ((m = /^\/api\/parties\/(\d+)\/movements$/.exec(p))) return H.partyLedger(+m[1]);
     if (p === '/api/accounts') return H.accounts();
+    if (p === '/api/accounts/card-movements') return H.cardMovements();
     if ((m = /^\/api\/accounts\/(\d+)\/movements$/.exec(p))) return H.accountLedger(+m[1]);
     if (p === '/api/reminders') return H.reminders();
     if (p === '/api/personnel/employees') return H.empList();
@@ -727,6 +905,8 @@ const LocalApi = (() => {
     if (p === '/api/net-balance/distribution') return H.netDistribution();
     if (p === '/api/net-balance/distribution/movements') return H.netDistributionMovements(q);
     if (p === '/api/net-balance/type') return H.netBalanceType(q);
+    if (p === '/api/net-balance/sahis-accounts') return H.sahisBalances();
+    if (p === '/api/net-balance/bank-accounts') return H.bankMoneyDistribution();
     if (p === '/api/maintenance/info') return H.maintenance();
     if (p === '/api/sync/status') return { enabled: true, last_sync_utc: INFO.modified, source: INFO.source || '' };
     throw new HttpError(404, 'Bilinmeyen uç nokta: ' + p);

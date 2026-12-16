@@ -28,8 +28,10 @@ Pages.maintenance = async host => {
 Pages.about = host => {
   host.append(titlebar('Hakkında'), h('div', { class: 'box', style: { maxWidth: '680px', lineHeight: 1.8 } },
     h('h2', { id: 'about-brand-title', class: 'about-brand-title', style: { display: 'block', visibility: 'visible', opacity: '1', margin: '0 0 10px', fontSize: '12px', lineHeight: '1.3', fontWeight: '800', color: 'var(--head)' } }, 'MEKSoft® Web Entegrasyon'), h('div', {}, 'Kurumsal Kaynak Yönetimi · Karar Destek Sistemleri'), h('div', {}, 'OLAP · OLTP · SQL · ERP'),
-    h('p', { style: { margin: '10px 0 6px' } }, 'Bu program, Yönetim Bilişim Sistemleri uzmanı Mehmet Engin KARATAŞ tarafından, OLAP, OLTP disiplinli ve SQL Lite sorgulama dili tasarımlı olarak Python programlama dilinde yazılmıştır.'),
-    h('p', { style: { margin: '0 0 10px' } }, 'Kurumsal Kaynak Planlaması (ERP) İş Zekâsı vizyonuyla analitik pivot, çapraz raporlama, gelişmiş grafik betimlemeli veri analizi ve stratejik karar destek sistemleri odaklı olarak üretilmiştir.'),
+    h('p', { style: { margin: '10px 0 6px' } }, 'Bu program, Yönetim Bilişim Sistemleri uzmanı ve Proje Yöneticisi Mehmet Engin KARATAŞ tarafından, OLAP, OLTP disipliniyle ve SQL Lite veri tabanı sorgulama dili kullanılarak Python programlama dilinde yazılmıştır. Web arayüzünde Java dili , biçimlendirme arayüzü olarak Css yapısı kullanılmıştır.'),
+    h('p', { style: { margin: '0 0 6px' } }, 'Yapı kurgusunda Google Cloud, Google Drive tabanında sunucusuz olarak başka bir bilgisayar, tablet ya da cep telefonundan ana programa online bağlanmanızı ya da offline olarak gözlem yapmanızı sağlayan mimari alt yapıda tasarlanmıştır. Karar verici mekanizmaların gerçek zamanlı olarak verileri görebilmesi ve karar stratejilerini geliştirebilmesi hedeflenmiştir.'),
+    h('p', { style: { margin: '0 0 10px' } }, 'Kurumsal Kaynak Planlaması (ERP) İş Zekâsı vizyonuyla, analitik pivot, çapraz raporlama, gelişmiş grafik betimlemeli veri analizi ve stratejik karar destek sistemleri odaklı olarak üretilmiştir.'),
+    
     h('div', { class: 'note', style: { marginTop: '10px' } }, 'Bu sürüm masaüstü programının salt okunur web görünümüdür. Veriler, masaüstü programındaki "Web\'e Gönder" ile Google Drive\'a konan veritabanı dosyasından tarayıcınızda okunur; sunucu yoktur. Kayıt ekleme, düzenleme ve silme masaüstünde yapılır.'),
     h('div', {}, 'Geliştirici: Mehmet Engin Karataş'),
     h('div', {}, h('a', { href: 'https://www.linkedin.com/in/mehmet-engin-karatas', target: '_blank', rel: 'noopener' }, 'LinkedIn')),

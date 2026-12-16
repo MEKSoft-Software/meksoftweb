@@ -60,7 +60,7 @@ const Edit = (() => {
 
   /* ---------------- form penceresi ---------------- */
   /** fields: [{key,label,type:'text|date|num|int|select|textarea|check|time',req,list,options,wide,hint,readonly,placeholder}] */
-  function openForm({ title, fields, values = {}, width = 760, saveLabel = 'Kaydet', onSave, note = '', height }) {
+  function openForm({ title, fields, values = {}, width = 760, saveLabel = 'Kaydet', onSave, note = '', height, footLeft = [] }) {
     const ctl = {}, grid = h('div', { class: 'eform' }), dls = [];
     for (const f of fields) {
       const v = values[f.key], type = f.type || 'text'; let el;
@@ -106,7 +106,9 @@ const Edit = (() => {
     } }, saveLabel);
     w = Win.open({ title, width, height: height || Math.min(720, 190 + Math.ceil(fields.filter(f => (f.type || 'text') !== 'textarea').length / 2) * 66 + fields.filter(f => f.type === 'textarea').length * 90),
       body: h('div', { style: { display: 'flex', flexDirection: 'column', gap: '8px' } }, note ? h('div', { class: 'note', style: { margin: 0 } }, note) : '', grid, err, ...dls),
-      foot: [h('span', { class: 'mid' }), h('button', { class: 'btn', onclick: () => w.close() }, 'Vazgeç'), saveBtn] });
+      foot: [...footLeft, h('span', { class: 'mid' }), h('button', { class: 'btn', onclick: () => w.close() }, 'Vazgeç'), saveBtn] });
+    const initialSnap = JSON.stringify(collect().out);
+    w.isDirty = () => JSON.stringify(collect().out) !== initialSnap;
     setTimeout(() => { const first = grid.querySelector('input:not([disabled]),select,textarea'); first && first.focus(); }, 50);
     return w;
   }
@@ -136,6 +138,78 @@ const Edit = (() => {
     } catch (e) { }
     return kind === 'income' ? 1 : -1;
   }
+  /* ---- Kredi Kartı kuralları (masaüstü gelir formu save(): Provizyon / Tahsil -> hesap ve banka yönlendirmesi) ---- */
+  const CARD_RE = /(?:^|[^a-z])kredi\s*kart/;
+  const isCardText = t => CARD_RE.test(foldTr(t));
+  const isCollected = t => { const f = foldTr(t); return f.includes('tahsil') && !f.includes('tahsilde') && !f.includes('tahsile'); };
+  const CUR_NAMES = { TL: ['TL', 'TRY', '₺'], USD: ['USD', '$'], EURO: ['EURO', 'EUR', '€'] };
+  const txCurrency = v => { for (const [k, c] of [['amount_tl', 'TL'], ['amount_usd', 'USD'], ['amount_eur', 'EURO']]) if (v[k] != null && v[k] !== '' && Math.abs(Number(v[k])) > 0) return c; return null; };
+  const filterKeyOf = x => foldTr(x);
+  /** Aynı bankada / kredi kartında birden fazla hesap varsa kullanıcıya sorar (masaüstü choose_duplicate_account). Vazgeçilirse null. */
+  function chooseAccount(options, { title = 'Banka Hesabı ya da Kredi Kartı hesabını seç', heading = '', desc = '', okLabel = 'Seç', cancelLabel = 'Vazgeç' } = {}) {
+    return new Promise(resolve => {
+      let done = false, w; const fin = val => { if (done) return; done = true; w.close(); resolve(val); };
+      const sel = h('select', { style: { width: '100%' } }, ...options.map(o => h('option', { value: o.id }, o.label)));
+      w = Win.open({ title, width: 640, height: heading ? 330 : 250, onClose: () => fin(null),
+        body: h('div', { style: { display: 'flex', flexDirection: 'column', gap: '10px', lineHeight: 1.5 } },
+          heading ? h('div', { style: { fontWeight: 700, color: '#4338ca' } }, heading) : '', desc ? h('div', {}, desc) : '',
+          'Aynı bankada adında ya da kredi kartı adına birden fazla hesap kaydı var. İşlemin bağlanacağı Hesap / IBAN ya da Kredi Kartını seçin:', sel),
+        foot: [h('span', { class: 'mid' }), h('button', { class: 'btn', onclick: () => fin(null) }, cancelLabel), h('button', { class: 'btn primary', onclick: () => fin(Number(sel.value)) }, okLabel)] });
+    });
+  }
+  /** Gelir kaydı kaydedilirken Kredi Kartı kurallarını uygular; vals'i (account_id, bank_account_id, credit_card) günceller.
+      Dönüş: Tahsil'de de korunacak, kullanıcının seçtiği Kredi Kartı hesabı kimliği (yoksa null). */
+  async function applyCardRules({ isInc, cols, vals, v, accounts, row, isNew }) {
+    if (!isInc) return null;
+    const hasBank = cols.includes('bank_account_id'), hasAcc = cols.includes('account_id') && accounts.length > 0;
+    const accName = id => { const a = accounts.find(x => Number(x.id) === Number(id)); return a ? a.name : ''; };
+    const userName = hasAcc && vals.account_id != null ? accName(vals.account_id) : '';
+    let keepCardId = null;
+    if (hasAcc) {
+      const selectedId = vals.account_id != null ? Number(vals.account_id) : null;
+      const cardIds = new Set(accounts.filter(a => isCardText(a.name)).map(a => Number(a.id)));
+      const statusFold = foldTr(vals.collection_status);
+      const isCardType = isCardText(vals.type) || (selectedId != null && cardIds.has(selectedId));
+      const priorBank = hasBank && row && row.bank_account_id != null && String(row.bank_account_id) !== '' ? Number(row.bank_account_id) : null;
+      const typeBank = () => { const tk = filterKeyOf(vals.type || ''); if (!tk) return null; const b = accounts.find(a => !cardIds.has(Number(a.id)) && filterKeyOf(a.name) && tk.includes(filterKeyOf(a.name))); return b ? Number(b.id) : null; };
+      // Yeni kayıtta Banka / Hesap boşsa TİP'teki bankaya göre hesap önerilir (masaüstü suggest_account).
+      if (selectedId == null && isNew && !isCardType) {
+        const tk = filterKeyOf(vals.type || '');
+        if (tk) {
+          let cands = accounts.filter(a => { const nk = filterKeyOf(a.name); return nk && (nk.includes(tk) || tk.includes(nk)); });
+          const cur = txCurrency(v);
+          if (cur) cands = cands.filter(a => CUR_NAMES[cur].includes(String(a.currency || 'TL').toUpperCase()));
+          if (cands.length === 1) vals.account_id = Number(cands[0].id);
+          else if (cands.length > 1 && cur) { const pick = await chooseAccount(cands.map(a => ({ id: a.id, label: `${a.name} — ${a.currency || 'TL'}` }))); if (pick != null) vals.account_id = pick; }
+        }
+      }
+      const sel = vals.account_id != null ? Number(vals.account_id) : null;
+      if (isCardType && statusFold.includes('provizyon')) {
+        // Provizyon: seçili bankaya işlenmez; Banka / Hesaplar'daki "Kredi Kartı" hesabına kaydedilir, banka hatırlanır.
+        let cardAccounts = accounts.filter(a => cardIds.has(Number(a.id)));
+        if (!cardAccounts.length) throw new Error('Çek-Senet Tahsil Durumu "Provizyon" olan Kredi Kartı kaydı, Banka / Hesaplar sekmesindeki "Kredi Kartı" hesabına işlenir.\n\nBu sekmede adında "Kredi Kartı" geçen bir hesap bulunamadı. Önce hesabı oluşturun.');
+        const cur = txCurrency(v);
+        if (cur) { const same = cardAccounts.filter(a => CUR_NAMES[cur].includes(String(a.currency || 'TL').toUpperCase())); cardAccounts = same.length ? same : cardAccounts; }
+        let cardId;
+        if (sel != null && cardIds.has(sel) && cardAccounts.some(a => Number(a.id) === sel)) cardId = sel;
+        else if (cardAccounts.length === 1) cardId = Number(cardAccounts[0].id);
+        else { cardId = await chooseAccount(cardAccounts.map(a => ({ id: a.id, label: `${a.name} — ${a.currency || 'TL'}` }))); if (cardId == null) throw new Error('Kredi Kartı hesabı seçilmedi.'); }
+        if (hasBank && sel != null && !cardIds.has(sel)) vals.bank_account_id = sel;
+        else if (hasBank) { const tb = typeBank(); if (tb != null) vals.bank_account_id = tb; }
+        vals.account_id = cardId;
+      } else if (isCardType && hasBank && isCollected(vals.collection_status)) {
+        if (sel != null && !cardIds.has(sel)) vals.bank_account_id = sel;                  // seçili banka aynen kalır; gelir o bankaya işlenir
+        else if (sel != null && cardIds.has(sel)) {                                          // kart seçimi Tahsil'de de korunur
+          keepCardId = sel;
+          if (priorBank != null && !cardIds.has(priorBank)) vals.bank_account_id = priorBank;
+          else { const tb = typeBank(); if (tb != null) vals.bank_account_id = tb; }
+        } else if (priorBank != null) vals.account_id = priorBank;                           // Provizyon'dan Tahsil'e çevrilen kayıt: kayıt anındaki bankaya dön
+      }
+    }
+    // "Banka / Hesap" alanında "Kredi Kartı" geçiyorsa (seçim ya da Provizyon yönlendirmesi) Gelirler'deki "Kredi Kartı" sütunu dolar.
+    if (cols.includes('credit_card')) vals.credit_card = (isCardText(userName) || (hasAcc && isCardText(accName(vals.account_id)))) ? 'Kredi Kartı' : '';
+    return keepCardId;
+  }
   function editTx(kind, row, { copy = false } = {}) {
     const table = kind, isInc = kind === 'income', cols = colsOf(table);
     const meta = (isInc ? App.meta.income_fields : App.meta.expense_fields).filter(f => cols.includes(f.key));
@@ -161,18 +235,34 @@ const Edit = (() => {
     if (!row) values.date = (App.meta && App.meta.today) || '';
     values.account_id = row && row.account_id != null ? row.account_id : ''; values.__party = link ? link.party_id : '';
     const title = `${isInc ? 'Gelir' : 'Gider'} Kaydı - ${row && !copy ? 'Düzenle #' + row.id : (copy ? 'Çoğalt' : 'Yeni Kayıt')}`;
-    return openForm({ title, fields, values, width: 820,
+    // Masaüstü navigate_record: kayıt formunda ◀ Önceki / Sonraki ▶ Kayıt (id sırasına göre). Değişiklik varsa sorulur.
+    let formWin = null, footLeft = [];
+    if (row && !copy && on()) {
+      const ids = R().all(`SELECT id FROM "${table}" ORDER BY id`).map(r => Number(r.id)), pos = ids.indexOf(Number(row.id));
+      const go2 = async step => {
+        const target = ids[pos + step]; if (target == null) return;
+        if (formWin && formWin.isDirty && formWin.isDirty() && !(await confirmBox({ title: 'Kayıt değişiklikleri', text: 'Bu kayıtta kaydedilmemiş değişiklikler var.\n\nKaydetmeden diğer kayda geçilsin mi? (Değişiklikler atılır.)', okLabel: 'Atla ve geç' }))) return;
+        formWin.close(); editTx(kind, rawRow(table, target));
+      };
+      footLeft = [h('button', { class: 'btn', disabled: pos <= 0, onclick: () => go2(-1) }, '◀ Önceki Kayıt'),
+        h('span', { class: 'muted', style: { padding: '0 6px', alignSelf: 'center' } }, `No: ${pos + 1} / ${ids.length}`),
+        h('button', { class: 'btn', disabled: pos < 0 || pos >= ids.length - 1, onclick: () => go2(1) }, 'Sonraki Kayıt ▶')];
+    }
+    return formWin = openForm({ title, fields, values, width: 820, footLeft,
       note: 'Değişiklik bu cihazdaki veriye hemen işlenir; masaüstüne "Hizmet / Bakım → Web\'e Gönder" ile iletilir.',
-      onSave: (v, w) => {
+      onSave: async (v, w) => {
         if (!['amount_tl', 'amount_usd', 'amount_eur'].some(k => v[k])) throw new Error('En az bir tutar (TL, USD veya EURO) girin.');
         const vals = {};
         for (const f of meta) { if (f.key === 'date') vals.date = toDbDate(table, 'date', v.date); else if (/^amount_/.test(f.key)) vals[f.key] = toDbAmount(table, f.key, v[f.key]); else vals[f.key] = v[f.key]; }
         if (cols.includes('account_id')) vals.account_id = v.account_id ? Number(v.account_id) : null;
+        const keepCardId = await applyCardRules({ isInc, cols, vals, v, accounts, row, isNew: !row || copy });
         const sign = pmSign(kind), pmVals = tok => ({ party_id: Number(v.__party), transaction_table: kind, transaction_id: tok, amount_tl: sign * (v.amount_tl || 0), amount_usd: sign * (v.amount_usd || 0), amount_eur: sign * (v.amount_eur || 0) });
         Writer.batch(() => {
           let tok, id;
           if (row && !copy) { Writer.update(table, row.id, vals); id = row.id; tok = Writer.tokenFor(table, id); }
           else { const r = Writer.insert(table, vals); id = r.id; tok = { $uid: r.uid }; }
+          // Masaüstü trg_income_bank_on_tahsil hesabı bankaya çevirmiş olabilir; kullanıcının kart seçimini ayrı bir işlemle geri yaz.
+          if (keepCardId != null) Writer.update('income', id, { account_id: keepCardId }, { separate: true });
           if (!hasPm) return;
           const links = row && !copy ? R().all('SELECT id FROM party_movements WHERE transaction_table=? AND transaction_id=? ORDER BY id', [kind, id]) : [];
           if (v.__party) {
@@ -183,6 +273,57 @@ const Edit = (() => {
         w.close(); refresh(row && !copy ? 'Kayıt güncellendi.' : 'Kayıt eklendi.');
       } });
   }
+  /* ---- Toplu "Gelirleri / Giderleri İlişkilendir" (masaüstü bulk_link_transaction_accounts) ----
+     Hesabı olmayan kayıtlar, TİP'teki banka adına ve para birimine göre Banka / Hesaplar'a bağlanır. */
+  async function bulkLinkAccounts(kind) {
+    if (!on()) return toast('Düzenleme için Hizmet / Bakım bölümünden yazma modunu açın.');
+    const table = kind, title = kind === 'income' ? 'Gelir' : 'Gider', plural = kind === 'income' ? 'gelir' : 'gider';
+    if (!tableOk('accounts') || !colsOf(table).includes('account_id')) return toast('Bu veritabanında Banka / Hesaplar bağlantısı yok.');
+    const accounts = R().all('SELECT id, name, currency, account_number FROM accounts ORDER BY name COLLATE NOCASE');
+    const loadRows = () => R().all(`SELECT * FROM "${table}" WHERE account_id IS NULL ORDER BY date, id`);
+    const rows = loadRows();
+    if (!rows.length) return toast(`${title}ler tablosunda ilişkilendirilecek kayıt bulunamadı.`);
+    if (!accounts.length) { toast('Önce Banka / Hesaplar sekmesinde banka hesaplarını tanımlayın.'); return showUnmatched(kind, rows); }
+    const curOf = r => { for (const [k, c] of [['amount_tl', 'TL'], ['amount_usd', 'USD'], ['amount_eur', 'EURO']]) if (Math.abs(num(r[k] || 0)) > 0) return c; return null; };
+    const normCur = v => { const k = foldTr(v || 'TL').toUpperCase().replace(/\s+/g, ''); if (['TL', 'TRY', '₺', 'TRL'].includes(k)) return 'TL'; if (['USD', '$', 'US$', 'DOLAR'].includes(k)) return 'USD'; if (['EURO', 'EUR', '€'].includes(k)) return 'EURO'; return k; };
+    const hasCC = colsOf(table).includes('credit_card');
+    const updates = []; let linked = 0;
+    for (const r of rows) {
+      const typeText = String(r.type || '').trim(), typeKey = foldTr(typeText), cur = curOf(r);
+      const isCardRow = kind === 'income' && hasCC && isCardText(r.credit_card);   // "Kredi Kartı" sütunlu kayıt: Kredi Kartı hesabına bağlanır
+      if ((!typeKey && !isCardRow) || !cur) continue;
+      const bankAccounts = isCardRow ? accounts.filter(a => isCardText(a.name)) : accounts.filter(a => { const nk = foldTr(a.name); return nk && (typeKey.includes(nk) || nk.includes(typeKey)); });
+      const curAccounts = bankAccounts.filter(a => normCur(a.currency) === cur);
+      if (!curAccounts.length) continue;
+      let chosen = null;
+      if (curAccounts.length === 1) chosen = curAccounts[0];
+      else {
+        const pick = await chooseAccount(curAccounts.map(a => ({ id: a.id, label: isCardText(a.name) ? `${a.name} — ${a.currency || 'TL'}` : `${a.name} — ${a.currency || 'TL'} — IBAN: ${a.account_number || '(IBAN yok)'}` })),
+          { title: `${title} kaydı için IBAN seçimi`, heading: `${title} kaydı No: ${r.id}  |  ${typeText}  |  ${cur}`, desc: String(r.description || '').trim(), okLabel: 'Bu hesabı seç', cancelLabel: 'Atla' });
+        if (pick == null) continue;
+        chosen = curAccounts.find(a => Number(a.id) === pick);
+      }
+      updates.push([Number(r.id), Number(chosen.id)]); linked++;
+    }
+    if (updates.length) Writer.batch(() => { for (const [id, acc] of updates) Writer.update(table, id, { account_id: acc }); });
+    const left = updates.length ? R().all(`SELECT * FROM "${table}" WHERE account_id IS NULL ORDER BY date, id`).filter(x => !updates.some(u => u[0] === Number(x.id))) : loadRows();
+    App.cache.clear(); Writer.emit();
+    await confirmBox({ title: 'İlişkilendirme tamamlandı', text: `İlişkilendirilen ${plural} kaydı: ${linked}\nEşleşmeyen kayıt: ${left.length}`, okLabel: 'Tamam', height: 220 });
+    if (left.length) showUnmatched(kind, left); else refresh();
+  }
+  function showUnmatched(kind, rows) {
+    const title = kind === 'income' ? 'Gelir' : 'Gider', n = v => (v == null || v === '' ? 0 : num(v));
+    const t = new DataTable({ rows, rowId: r => r.id, numbering: false, defaultSort: { key: 'date', dir: 1 },
+      columns: [{ key: 'id', label: 'No', width: 60, type: 'num' }, { key: 'date', label: 'Tarih', width: 100, type: 'date', get: r => toIso(r.date), fmt: r => dd(toIso(r.date)) },
+        { key: 'type', label: 'TİP', width: 150 }, { key: 'source', label: 'Kaynak', width: 120 }, { key: 'description', label: 'Açıklama', width: 330 },
+        { key: 'tl', label: 'TL', type: 'num', align: 'r', width: 110, get: r => n(r.amount_tl), fmt: r => fmt(n(r.amount_tl)) },
+        { key: 'usd', label: 'USD', type: 'num', align: 'r', width: 100, get: r => n(r.amount_usd), fmt: r => fmt(n(r.amount_usd)) },
+        { key: 'eur', label: 'EURO', type: 'num', align: 'r', width: 100, get: r => n(r.amount_eur), fmt: r => fmt(n(r.amount_eur)) }] });
+    let w; w = Win.open({ title: `Eşleşmeyen ${title} Kayıtları`, width: 1050, height: 520,
+      body: h('div', { style: { display: 'flex', flexDirection: 'column', gap: '8px', height: '100%' } }, h('div', { style: { fontWeight: 700 } }, `Eşleşmeyen ${title} Kayıtları (${rows.length})`), t.host),
+      foot: [h('button', { class: 'btn', onclick: () => t.exportExcel(`Eslesmeyen_${title}.xlsx`) }, 'Excel'), h('button', { class: 'btn dark', onclick: () => t.print(`Eşleşmeyen ${title} Kayıtları`, '') }, 'PDF'),
+        h('span', { class: 'mid' }), h('button', { class: 'btn', onclick: () => { w.close(); refresh(); } }, 'Kapat')] });
+  }
   async function deleteTx(kind, row) {
     const desc = `${dd(toIso(row.date))} · ${String(row.description || '').slice(0, 60)}`;
     if (!(await confirmBox({ title: 'Kayıt Sil', text: `${kind === 'income' ? 'Gelir' : 'Gider'} kaydı silinecek:\n${desc}\n\nBu kayda bağlı cari hareket bağlantısı da kaldırılır. Emin misiniz?`, okLabel: 'Sil', danger: true }))) return;
@@ -190,12 +331,65 @@ const Edit = (() => {
     refresh('Kayıt silindi.');
   }
   const kindOfRow = r => (r && (r.table || r.transaction_table)) || (r && r.kind === 'Gelir' ? 'income' : r && r.kind === 'Gider' ? 'expense' : '');
-  /** Gelir/gider satırı bağlam menüsü: yetkisiz kullanıcıda eski pasif menü. */
-  function txMenu(kind, r) {
-    if (!on()) return roMenu(['Düzenle', 'Sil', 'Çoğalt']);
-    const k = kind || kindOfRow(r), id = r && (r.transaction_id ?? r.id), row = k && id != null ? rawRow(k, id) : null;
+  /* ---- Gelirler / Giderler sağ tık menüsünün ek komutları (masaüstü: _show_duplicate_transaction_menu) ---- */
+  const foldTr = v => String(v == null ? '' : v).replace(/İ/g, 'i').replace(/I/g, 'ı').toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/ı/g, 'i');
+  const CEK_SENET = /(?:^|[^a-z])(?:cek|senet)(?:ler|i|leri)?(?:$|[^a-z])/;
+  const isCekSenet = type => CEK_SENET.test(foldTr(type));
+  /** Seçili kayıtları, yalnızca tarihi bugüne çevirerek birebir kopyalar (masaüstü duplicate_selected_transactions). */
+  async function duplicateToday(kind, rows) {
+    const ids = [...new Set((rows || []).map(r => (r.transaction_id ?? r.id)).filter(id => id != null))];
+    if (!ids.length) return toast('Önce çoğaltılacak bir veya daha fazla kayıt seçin.');
+    if (!(await confirmBox({ title: 'Kayıtları çoğalt', text: `Seçili ${ids.length} kayıt, bugünün tarihiyle birebir kopyalansın mı?`, okLabel: 'Çoğalt' }))) return;
+    const table = kind, cols = colsOf(table);
+    const meta = (kind === 'income' ? App.meta.income_fields : App.meta.expense_fields).filter(f => cols.includes(f.key)).map(f => f.key);
+    if (cols.includes('account_id')) meta.push('account_id');
+    if (kind === 'income' && cols.includes('credit_card')) meta.push('credit_card');
+    const today = toDbDate(table, 'date', App.meta.today), hasPm = tableOk('party_movements'), sign = hasPm ? pmSign(kind) : 1; let n = 0;
+    Writer.batch(() => {
+      for (const id of ids) {
+        const row = rawRow(table, id); if (!row) continue;
+        const vals = {}; for (const c of meta) vals[c] = c === 'date' ? today : row[c];
+        const ins = Writer.insert(table, vals); n++;
+        // Cari bağlantısı: asıl kaydın carisine aynı tutarlarla bağlanır (masaüstü kendi cari kuralını uygular).
+        const link = hasPm ? R().one('SELECT party_id FROM party_movements WHERE transaction_table=? AND transaction_id=? ORDER BY id LIMIT 1', [kind, id]) : null;
+        if (link) Writer.insert('party_movements', { party_id: Number(link.party_id), transaction_table: kind, transaction_id: { $uid: ins.uid }, amount_tl: sign * num(row.amount_tl), amount_usd: sign * num(row.amount_usd), amount_eur: sign * num(row.amount_eur) });
+      }
+    });
+    refresh(`${n} kayıt bugünün tarihiyle çoğaltıldı.`);
+  }
+  /** Çek/Senet gelirini nakit tahsil edilmiş sayar; evrak türü korunur, kayıt Nakit Kasa'ya tahsil tarihiyle işlenir (masaüstü collect_income_in_cash). */
+  async function collectInCash(row) {
+    const cols = colsOf('income');
+    if (!isCekSenet(row.type)) return toast('Bu işlem yalnızca Çek veya Senet türündeki gelir kayıtlarında kullanılabilir.', 4200);
+    if (!(await confirmBox({ title: 'Nakit tahsilat', height: 270,
+      text: "Seçilen çek/senet nakit olarak tahsil edildi ve Nakit Kasa'ya işlensin mi?\n\nÇek/Senet türü korunacak; Çek Takip geçmişinde 'Tahsil edildi' olarak görünecek.", okLabel: 'Evet' }))) return;
+    const vals = {};
+    if (cols.includes('cash_collected')) vals.cash_collected = 1;
+    if (cols.includes('cash_original_type')) vals.cash_original_type = foldTr(row.type).includes('cek') ? 'Çek' : 'Senet';
+    if (cols.includes('collection_status')) vals.collection_status = 'Tahsil';
+    if (cols.includes('collection_date')) vals.collection_date = App.meta.today;
+    if (!Object.keys(vals).length) throw new Error('Nakit tahsilat geçmişi için gerekli alanlar bulunamadı.');
+    Writer.batch(() => {
+      Writer.update('income', row.id, vals);
+      // Kayıt daha önce "Nakit Kasa'dan sil" ile gizlenmişse Nakit Kasa'da yeniden görünsün (yalnızca bu cihazda; masaüstünde o kayıt kendi tablosundan yeniden görünür kılınır).
+      if (tableOk('cash_excluded_records')) R().run("DELETE FROM cash_excluded_records WHERE transaction_table='income' AND transaction_id=?", [row.id]);
+    });
+    refresh("Çek/Senet kaydı türü korunarak tahsil edildi. Nakit Kasa'da tahsil tarihiyle gösterilecek; Çek Takip geçmişinde de 'Tahsil edildi' olarak yer alacaktır.");
+  }
+  /** Gelir/gider satırı bağlam menüsü: yetkisiz kullanıcıda eski pasif menü.
+      rows + { bulk: true } verilirse (Gelirler / Giderler sekmeleri) masaüstündeki ek komutlar da gelir. */
+  function txMenu(kind, r, rows, opts = {}) {
+    const bulk = !!opts.bulk, k0 = kind || kindOfRow(r), sel = rows && rows.length ? rows : (r ? [r] : []);
+    const cekRow = bulk && k0 === 'income' && sel.length === 1 && isCekSenet(sel[0].type);
+    if (!on()) return roMenu(['Düzenle', 'Sil', 'Çoğalt', ...(bulk ? ['Seçili kaydı bugünün tarihiyle çoğalt'] : []), ...(cekRow ? ['Nakit olarak tahsil edildi. Nakit Kasaya İşle.'] : [])]);
+    const k = k0, id = r && (r.transaction_id ?? r.id), row = k && id != null ? rawRow(k, id) : null;
     if (!row) return roMenu(['Düzenle', 'Sil']);
-    return [{ label: 'Düzenle', onClick: guard(() => editTx(k, row)) }, { label: 'Çoğalt', onClick: guard(() => editTx(k, row, { copy: true })) }, { label: 'Sil', onClick: guard(() => deleteTx(k, row)) }];
+    const items = [{ label: 'Düzenle', onClick: guard(() => editTx(k, row)) }, { label: 'Çoğalt', onClick: guard(() => editTx(k, row, { copy: true })) }, { label: 'Sil', onClick: guard(() => deleteTx(k, row)) }];
+    if (bulk) {
+      items.push('-', { label: `Seçili ${sel.length} kaydı bugünün tarihiyle çoğalt`, onClick: guard(() => duplicateToday(k, sel)) });
+      if (cekRow) items.push('-', { label: 'Nakit olarak tahsil edildi. Nakit Kasaya İşle.', onClick: guard(() => collectInCash(rawRow('income', sel[0].id) || row)) });
+    }
+    return items;
   }
   const editTxById = (kind, id) => { const row = rawRow(kind, id); if (!row) return toast('Kayıt bulunamadı.'); return editTx(kind, row); };
 
@@ -254,6 +448,20 @@ const Edit = (() => {
   };
   const setReminderStatus = (id, status) => { Writer.update('reminders', id, { status }); refresh(status === 'Tamamlandı' ? 'Hatırlatma tamamlandı yapıldı.' : 'Hatırlatma yeniden açıldı.'); };
   const deleteReminder = id => removeRow({ table: 'reminders', id, label: 'Hatırlatma' });
+  /** Seçili hatırlatmaların birebir kopyasını bugünün vade tarihiyle oluşturur (masaüstü copy_selected_reminders). */
+  function copyReminders(rows) {
+    const ids = [...new Set((rows || []).map(r => r && r.id).filter(id => id != null))];
+    if (!ids.length) return toast('Önce kopyalanacak bir hatırlatma seçin.');
+    const cols = colsOf('reminders'); let n = 0;
+    Writer.batch(() => {
+      for (const id of ids) {
+        const src = rawRow('reminders', id); if (!src) continue;
+        const vals = {}; for (const c of ['due_date', 'direction', 'party', 'description', 'amount', 'currency', 'status']) if (cols.includes(c)) vals[c] = c === 'due_date' ? App.meta.today : src[c];
+        Writer.insert('reminders', vals); n++;
+      }
+    });
+    refresh(`${n} hatırlatma kopyalandı.`);
+  }
   /* ---- personel ---- */
   const empFields = () => [
     { key: 'employee_no', label: 'Sicil No' }, { key: 'full_name', label: 'Ad Soyad', req: true },
@@ -311,7 +519,7 @@ const Edit = (() => {
     partyNew: () => on() ? [mk('Yeni Cari', () => editParty())] : roMenu(['Yeni Cari']),
     account: r => on() && r ? [mk('Düzenle', () => editAccount(r.id)), mk('Sil', () => deleteAccount(r.id))] : roMenu(['Düzenle', 'Sil']),
     accountNew: () => on() ? [mk('Yeni Hesap', () => editAccount())] : roMenu(['Yeni Hesap']),
-    reminder: r => on() && r ? [mk('Düzenle', () => editReminder(r.id)), mk(r.status === 'Tamamlandı' ? 'Yeniden Aç (Bekliyor yap)' : 'Tamamlandı Yap', () => setReminderStatus(r.id, r.status === 'Tamamlandı' ? 'Bekliyor' : 'Tamamlandı')), mk('Sil', () => deleteReminder(r.id))] : roMenu(['Düzenle', 'Tamamlandı Yap', 'Sil']),
+    reminder: (r, rows) => on() && r ? [mk('Düzenle', () => editReminder(r.id)), mk('Hatırlatmayı kopyala', () => copyReminders(rows && rows.length ? rows : [r])), mk(r.status === 'Tamamlandı' ? 'Yeniden Aç (Bekliyor yap)' : 'Tamamlandı Yap', () => setReminderStatus(r.id, r.status === 'Tamamlandı' ? 'Bekliyor' : 'Tamamlandı')), mk('Sil', () => deleteReminder(r.id))] : roMenu(['Düzenle', 'Hatırlatmayı kopyala', 'Tamamlandı Yap', 'Sil']),
     reminderNew: () => on() ? [mk('Yeni Hatırlatma', () => editReminder())] : [],
     employee: r => on() && r ? [mk('Düzenle', () => editEmployee(r.id)), mk('Sil', () => deleteEmployee(r.id))] : roMenu(['Düzenle', 'Sil']),
     employeeNew: () => on() ? [mk('Yeni Personel', () => editEmployee())] : roMenu(['Yeni Personel']),
@@ -417,7 +625,18 @@ const Edit = (() => {
       note: `${r.direction} ${name} · ${r.person || '—'} · TL ${fmt(r.tl)} · şimdiki durum: ${r.status}`,
       fields: [{ key: 'collection_status', label: 'Yeni durum (Çek-Senet Tahsil Durumu)', type: 'select', options: opts.map(o => { const known = INST_RAW.find(x => x[1] === o); return [o, known ? `${known[0]}  (${o})` : o]; }), wide: true }],
       values: { collection_status: row.collection_status || 'Kasada' },
-      onSave: (v, w) => { Writer.update(r.table, r.id, { collection_status: v.collection_status }); w.close(); refresh('Durum güncellendi.'); } });
+      onSave: (v, w) => {
+        const vals = { collection_status: v.collection_status }, cols = colsOf(r.table), f = foldTr(v.collection_status);
+        const collected = f.includes('tahsil') && !f.includes('tahsilde') && !f.includes('tahsile');
+        // Tahsilden geri alınan (Kasada vb.) çek/senet artık Nakit Kasa hareketi değildir (masaüstü set_status).
+        if (!collected && cols.includes('cash_collected')) vals.cash_collected = 0;
+        // Tahsil tarihi: Tahsil'e dönünce boşsa bugün, tahsil dışına alınınca silinir (masaüstü veritabanı tetikleyicileriyle aynı kural).
+        if (cols.includes('collection_date')) { if (!collected) vals.collection_date = ''; else if (!String(row.collection_date || '').trim()) vals.collection_date = App.meta.today; }
+        // Kredi Kartı geliri Tahsil olunca kayıt anında seçilen bankanın hesabına geçer (masaüstü trg_income_bank_on_tahsil).
+        if (r.table === 'income' && collected && !isCollected(row.collection_status) && cols.includes('bank_account_id') && cols.includes('account_id')
+            && row.bank_account_id != null && String(row.bank_account_id) !== '' && Number(row.account_id || 0) !== Number(row.bank_account_id)) vals.account_id = Number(row.bank_account_id);
+        Writer.update(r.table, r.id, vals); w.close(); refresh('Durum güncellendi.');
+      } });
   }
   function instrumentReminder(r, name) {
     editReminder(null, { due_date: r.due_iso || App.meta.today, direction: r.direction === 'Alınan' ? 'Tahsilat' : 'Ödeme', party: r.person || '', amount: inNum(r.tl || r.usd || r.eur), currency: r.tl ? 'TL' : (r.usd ? 'USD' : 'EURO'),
@@ -426,7 +645,7 @@ const Edit = (() => {
 
   return {
     on, openForm, confirmBox, refresh, guard, distinct, union, toIso, toDbDate, toDbAmount, inNum, amountStyle, dateStyle,
-    editTx, editTxById, deleteTx, txMenu, rawRow,
+    editTx, editTxById, deleteTx, txMenu, rawRow, bulkLinkAccounts,
     editParty, deleteParty, editAccount, deleteAccount, editReminder, setReminderStatus, deleteReminder,
     editEmployee, deleteEmployee, editAttendance, deleteAttendance, menus, toolBtn,
     budgetSave, budgetDelete, budgetAddClass, budgetCats, ratesDialog, tcmbImport, instrumentStatus, instrumentReminder, parseNumField, pmSign,

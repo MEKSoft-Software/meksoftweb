@@ -50,7 +50,7 @@ function txPage(host, kind) {
       onSelect: (rows, tb) => { App.setSelection(rows.length ? selSummaryOf(rows) : selSummaryOf(tb.getView().length && (tb.isFiltered() || query) ? tb.getView() : [])); },
       onView: tb => { info.textContent = `${tb.getView().length} kayıt | TL: ${fmt(sum(tb.getView(), r => r.tl))} | USD: ${fmt(sum(tb.getView(), r => r.usd))} | EURO: ${fmt(sum(tb.getView(), r => r.eur))}`; },
       onDblClick: r => openTxDetail(kind, r, fields),
-      onContext: (rows, e, r) => [{ label: 'Detay / Görüntüle (çift tık)', onClick: () => openTxDetail(kind, r, fields) }, '-', ...Edit.txMenu(kind, r)],
+      onContext: (rows, e, r) => [{ label: 'Detay / Görüntüle (çift tık)', onClick: () => openTxDetail(kind, r, fields) }, '-', ...Edit.txMenu(kind, r, rows, { bulk: true })],
     });
     const s = searchBox(v => { query = v; t.setRows(v ? all.filter(r => rowMatches(r, v, keys)) : all); });
     const colBox = h('div', { class: 'hidden', style: { padding: '6px 8px', background: '#fff', border: '1px solid var(--line)', borderRadius: '6px' } }, colChecks(t));
@@ -59,7 +59,8 @@ function txPage(host, kind) {
     const pdfB = h('button', { class: 'btn dark', onclick: () => t.print(label, `${t.getView().length} kayıt`) }, 'PDF Yazdır');
     const clr = h('button', { class: 'btn ghost', onclick: () => { s.value = ''; query = ''; t.clearFilters(); t.setRows(all); } }, 'Filtreleri Temizle');
     const one = () => t.getSelected()[0] || null;
-    const ro = [Edit.toolBtn('Yeni Kayıt', () => Edit.editTx(kind, null), { cls: 'save' }),
+    const ro = [Edit.toolBtn(kind === 'income' ? 'Tüm Gelirleri İlişkilendir' : 'Tüm Giderleri İlişkilendir', () => Edit.bulkLinkAccounts(kind)),
+      Edit.toolBtn('Yeni Kayıt', () => Edit.editTx(kind, null), { cls: 'save' }),
       Edit.toolBtn('Düzenle', r => Edit.editTxById(kind, r.id), { needsSel: one }),
       Edit.toolBtn('Sil', r => Edit.deleteTx(kind, Edit.rawRow(kind, r.id)), { cls: 'danger', needsSel: one })];
     bar.replaceChildren(h('h1', {}, label), info, s, tog, csvB, pdfB, clr, ...ro);
@@ -106,76 +107,119 @@ Pages.dashboard = async host => {
       { key: 'direction', label: 'YÖN', width: 90, align: 'c' }, { key: 'party', label: 'CARİ', width: 160, align: 'c' }, { key: 'description', label: 'AÇIKLAMA', width: 220 },
       { key: 'amount', label: 'TUTAR', type: 'num', align: 'r', width: 100, fmt: r => fmt(r.amount) }, { key: 'currency', label: 'PB', width: 60 }],
     onSelect: rows => App.setSelection(rows.length ? App.selText(rows.length, ...['TL', 'USD', 'EURO'].map(c => sum(rows, r => r.currency === c ? r.amount : 0))) : App.selText(0, 0, 0, 0)),
-    onDblClick: r => openReminder(r), onContext: (rows, e, r) => Edit.menus.reminder(r),
+    onDblClick: r => openReminder(r), onContext: (rows, e, r) => Edit.menus.reminder(r, rows),
   });
   rem.host.classList.add('dashboard-reminders');
   split.append(h('div', { class: 'box dashboard-recent-box' }, h('h3', {}, 'Son Hareketler'), rt.host), h('div', { class: 'box dashboard-reminders-box' }, h('h3', {}, 'Yaklaşan Hatırlatmalar'), rem.host));
   host.append(split);
 };
 
-/* ---- Net Bakiye kartı (çift tıklama): Net TL dağılımı. "Hareket Dağılımı" düğmesi eski Net Bakiye penceresini (openNetBalance) açar ---- */
+/* ---- Net Bakiye kartı (çift tıklama): Net TL dağılımı. Masaüstü show_net_balance_distribution karşılığı.
+   "Hareket Dağılımı" düğmesi eski Net Bakiye penceresini (openNetBalance) açar. Bir satıra çift tıklayınca o kaleme giren
+   kayıtlar "TİP Hareketleri (Gelir ve Gider) - <kalem>" penceresinde listelenir (masaüstü show_net_balance_type_movements). ---- */
 let netDistWin = null;
 async function openNetDistribution() {
-  if (netDistWin && Win.stack.includes(netDistWin)) return;
+  if (netDistWin && Win.stack.includes(netDistWin)) { if (netDistWin._refresh) netDistWin._refresh(); return; }
   const title = 'Net Bakiye - Net TL Dağılımı';
-  let d; try { d = await App.api('/api/net-balance/distribution'); } catch (e) { toast(e.message); return; }
-  const items = d.items.map(i => ({ ...i, amount: Math.abs(i.amount) < 0.005 ? 0 : i.amount }));
-  const fx = (d.fx || []).map(i => ({ ...i, amount: Math.abs(i.amount) < 0.005 ? 0 : i.amount }));
-  const net = items.reduce((a, i) => a + i.amount, 0), cnt = items.reduce((a, i) => a + i.count, 0);
+  const st = { items: [], fx: [], net: 0 };
+  const z = v => (Math.abs(v) < 0.005 ? 0 : v);
+  const load = async () => {
+    const d = await App.api('/api/net-balance/distribution');
+    st.items = d.items.map(i => ({ ...i, amount: z(i.amount) })); st.fx = (d.fx || []).map(i => ({ ...i, amount: z(i.amount) }));
+    st.net = st.items.reduce((a, i) => a + i.amount, 0);
+  };
+  try { await load(); } catch (e) { toast(e.message); return; }
   const cls = v => (v === 0 ? 'nbd-zero' : v > 0 ? 'nbd-pos' : 'nbd-neg');
-  const share = v => (Math.abs(net) < 0.005 ? '' : '%' + ((v / net) * 100).toLocaleString('tr-TR', { minimumFractionDigits: 1, maximumFractionDigits: 1 }));
+  const share = v => (Math.abs(st.net) < 0.005 ? '' : '%' + ((v / st.net) * 100).toLocaleString('tr-TR', { minimumFractionDigits: 1, maximumFractionDigits: 1 }));
+  const selected = new Set(); let focusKey = '', anchorKey = '';
+  const netEl = h('div', { class: 'nbd-net' }), sumEl = h('span', { class: 'nbd-selsum' }), tbody = h('tbody');
   const tbl = h('table', { class: 'nbd-table' },
-    h('thead', {}, h('tr', {}, h('th', {}, 'Kalem'), h('th', { class: 'c' }, 'Kayıt'), h('th', { class: 'r' }, 'Tutar (TL)'), h('th', { class: 'r' }, 'Net içindeki payı'))),
-    h('tbody', {}, ...items.map(i => h('tr', { class: cls(i.amount) + ' nbd-row', title: 'Hesap hareketleri için çift tıklayın', ondblclick: () => openNetDistMovements(i.key, i.label) }, h('td', {}, i.label), h('td', { class: 'c' }, String(i.count)), h('td', { class: 'r' }, fmt(i.amount)), h('td', { class: 'r' }, share(i.amount)))),
-      h('tr', { class: 'nbd-total' }, h('td', {}, 'NET TL (TOPLAM)'), h('td', { class: 'c' }, String(cnt)), h('td', { class: 'r' }, fmt(net)), h('td', { class: 'r' }, Math.abs(net) < 0.005 ? '' : '%100,0')),
-      h('tr', { class: 'nbd-fxhead' }, h('td', { colspan: '4' }, 'DÖVİZ BAKİYELERİ (gelir − gider)')),
-      ...fx.map(i => h('tr', { class: cls(i.amount) + ' nbd-row', title: 'Hesap hareketleri için çift tıklayın', ondblclick: () => openNetDistMovements(i.key, i.label, i.key === 'usd' ? 'USD' : 'EURO') }, h('td', {}, i.label), h('td', { class: 'c' }, String(i.count)), h('td', { class: 'r' }, fmt(i.amount)), h('td', { class: 'r' }, '')))));
-  const body = h('div', { class: 'nbdwin' },
-    h('div', { class: 'nb-title' }, title),
-    h('div', { class: 'nbd-net ' + (net >= 0 ? 'nbd-pos' : 'nbd-neg') }, `Elde bulunan Net TL: ${fmt(net)} TL`),
-    h('div', { class: 'nbd-scroll' }, tbl));
-  netDistWin = Win.open({ title, width: 645, height: 660, body,
-    foot: [h('button', { class: 'btn primary', onclick: () => openNetBalance() }, 'Hareket Dağılımı'), h('span', { class: 'mid' }), h('button', { class: 'btn', onclick: () => netDistWin.close() }, 'Kapat')] });
+    h('thead', {}, h('tr', {}, h('th', {}, 'Kalem'), h('th', { class: 'c' }, 'Kayıt'), h('th', { class: 'r' }, 'Tutar (TL)'), h('th', { class: 'r' }, 'Net payı'))), tbody);
+  const scroll = h('div', { class: 'nbd-scroll', tabindex: '0' }, tbl);
+  const orderKeys = () => [...st.items, ...st.fx].map(i => i.key);
+  const updateSum = () => {
+    const keys = st.items.filter(i => selected.has(i.key));
+    if (!keys.length) { sumEl.textContent = ''; return; }
+    const total = z(keys.reduce((a, i) => a + i.amount, 0));
+    sumEl.textContent = `Seçili ${keys.length} satır toplamı: ${fmt(total)} TL`; sumEl.className = 'nbd-selsum ' + cls(total);
+  };
+  const paintSel = () => { tbody.querySelectorAll('tr[data-k]').forEach(tr => tr.classList.toggle('nbd-sel', selected.has(tr.dataset.k))); updateSum(); };
+  const pick = (key, e) => {
+    const keys = orderKeys();
+    if (e.shiftKey && anchorKey && keys.includes(anchorKey)) {
+      const a = keys.indexOf(anchorKey), b = keys.indexOf(key); selected.clear(); keys.slice(Math.min(a, b), Math.max(a, b) + 1).forEach(k => selected.add(k));
+    } else if (e.ctrlKey || e.metaKey) { selected.has(key) ? selected.delete(key) : selected.add(key); anchorKey = key; }
+    else { selected.clear(); selected.add(key); anchorKey = key; }
+    focusKey = key; paintSel();
+  };
+  const mkRow = (i, fxCur) => h('tr', { class: cls(i.amount) + ' nbd-row', 'data-k': i.key, title: 'TİP hareketleri için çift tıklayın',
+    onclick: e => pick(i.key, e), ondblclick: () => openRow(i.key) },
+    h('td', {}, i.label), h('td', { class: 'c' }, String(i.count)), h('td', { class: 'r' }, fmt(i.amount)), h('td', { class: 'r' }, fxCur ? '' : share(i.amount)));
+  const draw = () => {
+    netEl.textContent = `Elde bulunan Net TL: ${fmt(st.net)} TL`; netEl.className = 'nbd-net ' + (st.net >= 0 ? 'nbd-pos' : 'nbd-neg');
+    const cnt = st.items.reduce((a, i) => a + i.count, 0);
+    tbody.replaceChildren(...st.items.map(i => mkRow(i, false)),
+      h('tr', { class: 'nbd-total' }, h('td', {}, 'NET TL (TOPLAM)'), h('td', { class: 'c' }, String(cnt)), h('td', { class: 'r' }, fmt(st.net)), h('td', { class: 'r' }, Math.abs(st.net) < 0.005 ? '' : '%100,0')),
+      h('tr', { class: 'nbd-fxhead' }, h('td', { colspan: '4' }, 'DÖVİZ BAKİYELERİ')),
+      ...st.fx.map(i => mkRow(i, true)));
+    for (const k of [...selected]) if (!orderKeys().includes(k)) selected.delete(k);
+    paintSel();
+  };
+  const refresh = async () => { try { await load(); draw(); } catch (e) { /* eski görünüm korunur */ } };
+  async function openRow(key) {
+    await refresh();   // güncel veriyle yeniden hesapla (durum değişmiş olabilir)
+    const it = [...st.items, ...st.fx].find(i => i.key === key); if (!it) return;
+    // Masaüstü open_selected_movements: Şahıs ve Bankalar da ki Para kalemleri önce hesap dağılımı penceresini açar;
+    // "Cari Hareketler" düğmesi o kaleme giren kayıtları (TİP Hareketleri) açar.
+    if (key === 'sahis') openSahisBalances(it.label, key);
+    else if (key === 'banka') openBankMoneyDistribution(it.label, key);
+    else openNetBalanceType(it.label, { dist: key });
+  }
+  scroll.addEventListener('keydown', e => {
+    const keys = orderKeys(); if (!keys.length) return; const cur = keys.indexOf(focusKey);
+    if (e.key === 'Enter') { e.preventDefault(); if (focusKey) openRow(focusKey); return; }
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); const nk = keys[Math.max(0, Math.min(keys.length - 1, (cur < 0 ? 0 : cur + (e.key === 'ArrowDown' ? 1 : -1))))]; pick(nk, e); }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') { e.preventDefault(); keys.forEach(k => selected.add(k)); paintSel(); }
+  });
+  draw();
+  const body = h('div', { class: 'nbdwin' }, h('div', { class: 'nb-title' }, title), netEl, scroll);
+  netDistWin = Win.open({ title, width: 645, height: 610, body,
+    foot: [h('button', { class: 'btn primary', onclick: () => openNetBalance() }, 'Hareket Dağılımı'), sumEl, h('button', { class: 'btn', onclick: () => netDistWin.close() }, 'Kapat')] });
+  netDistWin._refresh = refresh;
+  setTimeout(() => scroll.focus({ preventScroll: true }), 0);
 }
 
-/* ---- Net TL dağılımı: bir satıra çift tıklayınca "Nakit Kasa" görünümünde hesap hareketleri ---- */
-async function openNetDistMovements(key, label, startCur = 'TL') {
-  let d; try { d = await App.api('/api/net-balance/distribution/movements?key=' + encodeURIComponent(key)); } catch (e) { toast(e.message); return; }
-  const title = 'Hesap Hareketleri - ' + label;
-  let cu = startCur; const ci = { TL: 'tl', USD: 'usd', EURO: 'eur' };
-  const cols = () => [
-    { key: 'date', label: 'TARİH', type: 'date', width: 96, get: r => r.date, fmt: r => dd(r.date) },
-    { key: 'transaction', label: 'İŞLEM', width: 90, cls: r => r.sign > 0 ? 'inc' : 'exp' },
-    { key: 'source', label: 'KAYNAK', width: 100 }, { key: 'type', label: 'TİP', width: 90 }, { key: 'collection_status', label: 'ÇEK-SENET TAHSİL DURUMU', width: 150 },
-    { key: 'infak_type', label: 'İNFAK TÜRÜ', width: 100 }, { key: 'expense_type1', label: 'HARCAMA TİPİ 1', width: 120 }, { key: 'expense_type2', label: 'HARCAMA TİPİ 2', width: 120 },
-    { key: 'plate', label: 'PLAKA', width: 90 }, { key: 'unit', label: 'BİRİM', width: 100 }, { key: 'district_person_task', label: 'İLÇE/KİŞİ/GÖREV', width: 140 }, { key: 'budget_class', label: 'BÜTÇE SINIFI', width: 120 },
-    { key: 'person_name', label: 'AD, SOYAD', width: 130 }, { key: 'description', label: 'AÇIKLAMA', width: 200 },
-    { key: 'amount', label: `TUTAR (${cu})`, type: 'num', align: 'r', width: 120, get: r => r['amount_' + ci[cu]], fmt: r => fmtOpt(r['amount_' + ci[cu]]), cls: r => sgn(r['amount_' + ci[cu]]) },
-    { key: 'balance', label: `BAKİYE (${cu})`, type: 'num', align: 'r', width: 130, get: r => r['balance_' + ci[cu]], fmt: r => fmt(r['balance_' + ci[cu]]), cls: r => sgn(r['balance_' + ci[cu]]) + ' strong' }];
-  const shown = new Set(['date', 'transaction', 'source', 'type', 'infak_type', 'plate', 'unit', 'person_name', 'description', 'amount', 'balance']);
-  if (['cek', 'senet', 'kasadisi'].includes(key)) shown.add('collection_status');
-  const mkTable = () => {
-    const tb = new DataTable({
-      columns: cols(), rows: d.rows, rowId: r => r.rid, numbering: true, defaultSort: { key: 'date', dir: -1 },
-      totalRow: rows => ({ date: 'GENEL TOPLAM', amount: fmt(sum(rows, r => r['amount_' + ci[cu]])), balance: '' }), showTotal: x => x.isFiltered(),
-      onSelect: rows => App.setSelection(App.selText(rows.length, sum(rows, r => r.amount_tl), sum(rows, r => r.amount_usd), sum(rows, r => r.amount_eur))),
-      onDblClick: r => { App.data(r.table).then(dt => { const row = dt.rows.find(x => x.id === r.id); if (row) openTxDetail(r.table, row, dt.fields); }); },
-    });
-    cols().forEach(c => { if (!shown.has(c.key)) tb.hidden.add(c.key); });
-    tb.renderHead(); tb.render(); return tb;
-  };
-  let t = mkTable(), w;
-  const sumLine = h('div', { class: 'summary', style: { textAlign: 'left', fontWeight: 700 } });
-  const upd = () => { const i = ['TL', 'USD', 'EURO'].indexOf(cu), s = d.summary; sumLine.textContent = `${d.rows.length} hareket   |   Gelir: ${fmt(s.income[i])} ${cu}   |   Gider: ${fmt(s.expense[i])} ${cu}   |   Net: ${fmt(s.income[i] - s.expense[i])} ${cu}`; };
-  const checksHost = h('div', {}, colChecks(t));
-  const frame = h('fieldset', { class: 'lframe', style: { margin: '0 0 8px' } }, h('legend', {}, 'Gösterilecek Sütunlar'), checksHost);
-  const rebuild = () => { const old = t.host; t = mkTable(); old.replaceWith(t.host); checksHost.replaceChildren(colChecks(t)); upd(); };
-  const curSel = sel(['TL', 'USD', 'EURO'], startCur, v => { cu = v; rebuild(); });
-  upd();
-  const body = h('div', { style: { display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, gap: '6px' } },
-    h('div', { style: { display: 'flex', gap: '12px', alignItems: 'center', flexWrap: 'wrap' } }, h('div', { style: { fontSize: '17px', fontWeight: 700, color: '#000080' } }, title), field('Para birimi', curSel)), sumLine, frame, t.host);
-  w = Win.open({ title, width: 1320, height: 640, body,
-    foot: [h('button', { class: 'btn', onclick: () => t.exportExcel('HesapHareketleri.xlsx') }, 'Excel'), h('button', { class: 'btn dark', onclick: () => t.print(title, sumLine.textContent) }, 'PDF Yazdır'), h('span', { class: 'mid' }), h('button', { class: 'btn', onclick: () => w.close() }, 'Kapat')] });
+/* ---- Şahıs Banka Hs. - Hesapların Dağılımı: adı "Şahıs" ile başlayan hesapların kalan bakiyeleri (masaüstü show_sahis_account_balances) ---- */
+async function openSahisBalances(movTitle, distKey) {
+  const title = 'Şahıs Banka Hs. - Hesapların Dağılımı';
+  let d; try { d = await App.api('/api/net-balance/sahis-accounts'); } catch (e) { toast(e.message); return; }
+  const z = v => (Math.abs(v) < 0.005 ? 0 : v), cls = v => (v === 0 ? 'nbd-zero' : v > 0 ? 'nbd-pos' : 'nbd-neg');
+  const sums = new Map(); d.rows.forEach(r => sums.set(r.currency, (sums.get(r.currency) || 0) + z(r.balance)));
+  const rows = d.rows.map(r => h('tr', { class: cls(z(r.balance)) }, h('td', {}, r.name), h('td', {}, r.number), h('td', { class: 'c' }, r.currency), h('td', { class: 'r' }, fmt(z(r.balance)))));
+  if (!d.rows.length) rows.push(h('tr', {}, h('td', { colspan: '4' }, 'Şahıs hesabı bulunamadı')));
+  else sums.forEach((t, cur) => rows.push(h('tr', { class: 'nbd-sahis-total' }, h('td', {}, sums.size === 1 ? `TOPLAM (${d.rows.length} hesap)` : 'TOPLAM'), h('td', {}, ''), h('td', { class: 'c' }, cur), h('td', { class: 'r' }, fmt(z(t))))));
+  const tbl = h('table', { class: 'nbd-table' },
+    h('thead', {}, h('tr', {}, h('th', {}, 'Hesap adı'), h('th', {}, 'Hesap No / IBAN'), h('th', { class: 'c' }, 'Para birimi'), h('th', { class: 'r' }, 'Kalan bakiye'))), h('tbody', {}, ...rows));
+  let w;
+  w = Win.open({ title, width: 640, height: 440, body: h('div', { class: 'nbdwin' }, h('div', { class: 'nb-title' }, 'Şahıs Hesaplarında Kalan Bakiyeler'), h('div', { class: 'nbd-scroll' }, tbl)),
+    foot: [...(distKey ? [h('button', { class: 'btn primary', onclick: () => openNetBalanceType(movTitle, { dist: distKey }) }, 'Cari Hareketler')] : []), h('span', { class: 'mid' }), h('button', { class: 'btn', onclick: () => w.close() }, 'Kapat')] });
+}
+
+/* ---- Bankalar da ki Para - Hesapların Dağılımı: kalemin Tutar (TL) bilgisini hesaplara göre dağıtır (masaüstü show_bank_money_distribution) ---- */
+async function openBankMoneyDistribution(movTitle, distKey) {
+  const title = 'Bankalar da ki Para - Hesapların Dağılımı';
+  let d; try { d = await App.api('/api/net-balance/bank-accounts'); } catch (e) { toast(e.message); return; }
+  const z = v => (Math.abs(v) < 0.005 ? 0 : v), cls = v => (v === 0 ? 'nbd-zero' : v > 0 ? 'nbd-pos' : 'nbd-neg');
+  const grand = z(d.rows.reduce((a, r) => a + r.amount, 0)), cnt = d.rows.reduce((a, r) => a + r.count, 0);
+  const share = v => (Math.abs(grand) < 0.005 ? '' : '%' + ((v / grand) * 100).toLocaleString('tr-TR', { minimumFractionDigits: 1, maximumFractionDigits: 1 }));
+  const rows = d.rows.map(r => h('tr', { class: cls(z(r.amount)) }, h('td', {}, r.name), h('td', {}, r.number), h('td', { class: 'c' }, String(r.count)), h('td', { class: 'r' }, fmt(z(r.amount))), h('td', { class: 'r' }, share(z(r.amount)))));
+  if (!d.rows.length) rows.push(h('tr', {}, h('td', { colspan: '5' }, 'Kayıt bulunamadı')));
+  else rows.push(h('tr', { class: 'nbd-sahis-total' }, h('td', {}, 'TOPLAM'), h('td', {}, ''), h('td', { class: 'c' }, String(cnt)), h('td', { class: 'r' }, fmt(grand)), h('td', { class: 'r' }, Math.abs(grand) < 0.005 ? '' : '%100,0')));
+  const tbl = h('table', { class: 'nbd-table' },
+    h('thead', {}, h('tr', {}, h('th', {}, 'Hesap adı'), h('th', {}, 'Hesap No / IBAN'), h('th', { class: 'c' }, 'Kayıt'), h('th', { class: 'r' }, 'Tutar (TL)'), h('th', { class: 'r' }, 'Payı'))), h('tbody', {}, ...rows));
+  let w;
+  w = Win.open({ title, width: 700, height: 440, body: h('div', { class: 'nbdwin' }, h('div', { class: 'nb-title' }, 'Bankalar da ki Para - Tutar (TL) Dağılımı'), h('div', { class: 'nbd-scroll' }, tbl)),
+    foot: [h('button', { class: 'btn primary', onclick: () => openNetBalanceType(movTitle, { dist: distKey }) }, 'Cari Hareketler'), h('span', { class: 'mid' }), h('button', { class: 'btn', onclick: () => w.close() }, 'Kapat')] });
 }
 
 /* ---- Net Bakiye penceresi: masaüstü show_net_balance_breakdown + show_net_balance_type_movements karşılığı ---- */
@@ -233,9 +277,9 @@ async function openNetBalance() {
   setTimeout(() => t.scroll.focus({ preventScroll: true }), 0);
 }
 
-async function openNetBalanceType(type) {
+async function openNetBalanceType(type, opts = {}) {
   const title = 'TİP Hareketleri (Gelir ve Gider) - ' + type;
-  let d; try { d = await App.api('/api/net-balance/type?name=' + encodeURIComponent(type)); } catch (e) { toast(e.message); return; }
+  let d; try { d = await App.api('/api/net-balance/type?name=' + encodeURIComponent(type) + (opts.dist ? '&dist=' + encodeURIComponent(opts.dist) : '')); } catch (e) { toast(e.message); return; }
   const AM = ['amount_tl', 'amount_usd', 'amount_eur'];
   const info = [['date', 'TARİH'], ['kind', 'GELİR / GİDER'], ['source', 'GELDİĞİ / ÇIKTIĞI KAYNAK'], ['type', 'TİP (banka, çek, senet, nakit)'], ['collection_status', 'Çek-Senet Tahsil Durumu'], ['infak_type', 'İNFAK TÜRÜ'],
     ['expense_type1', 'HARCAMA TİPİ 1'], ['expense_type2', 'HARCAMA TİPİ 2'], ['plate', 'PLAKA'], ['unit', 'Harcamayı Yapan Birim'], ['district_person_task', 'İlçe / Şahıs / Görev'], ['district_person', 'İlçe / Şahıs'],
@@ -314,7 +358,7 @@ Pages.reminders = async host => {
     showTotal: tb => tb.isFiltered(),
     onSelect: rows => App.setSelection(App.selText(rows.length, ...['TL', 'USD', 'EURO'].map(c => sum(rows, r => r.currency === c ? r.amount_num : 0)))),
     onDblClick: openReminder,
-    onContext: (rows, e, r) => [{ label: 'Detay (çift tık)', onClick: () => openReminder(r) }, '-', ...Edit.menus.reminder(r)],
+    onContext: (rows, e, r) => [{ label: 'Detay (çift tık)', onClick: () => openReminder(r) }, '-', ...Edit.menus.reminder(r, rows)],
   });
   host.append(h('div', { class: 'titlebar' }, searchBox(v => t.setRows(v ? d.rows.filter(r => rowMatches(r, v, ['party', 'description', 'direction', 'status', 'currency'])) : d.rows)),
     h('button', { class: 'btn', onclick: () => t.exportExcel('Hatirlatmalar.xlsx') }, 'Excel'), h('button', { class: 'btn dark', onclick: () => t.print('Hatırlatmalar', '') }, 'PDF Yazdır'),
@@ -352,8 +396,23 @@ Pages.cash = async host => {
   const curSel = sel(['TL', 'USD', 'EURO'], 'TL', v => { cu = v; rebuild(); });
   const colBox = h('div', { class: 'hidden', style: { padding: '6px 8px', background: '#fff', border: '1px solid var(--line)', borderRadius: '6px' } }, colChecks(t));
   const pdf = () => {
-    const f = h('input', { type: 'date' }), g = h('input', { type: 'date' });
-    const w = Win.open({ title: 'Nakit Kasa - PDF', width: 460, height: 230, body: h('div', { style: { display: 'grid', gap: '10px', padding: '6px' } }, field('Başlangıç', f), field('Bitiş', g), h('div', { class: 'muted' }, 'Boş bırakılırsa tüm hareketler yazdırılır.')), foot: [h('span', { class: 'mid' }), h('button', { class: 'btn dark', onclick: () => { const rows = t.getView().filter(r => (!f.value || r.date >= f.value) && (!g.value || r.date <= g.value)); const m = t.matrix(rows); Print.table('Nakit Kasa Raporu', `${cu} · ${f.value ? dd(f.value) : 'başlangıç'} - ${g.value ? dd(g.value) : 'bitiş'}`, m.headers.map((l, i) => ({ label: l, align: m.aligns[i] })), m.rows); w.close(); } }, 'Yazdır') ] });
+    // Masaüstü export_cash_pdf: Tüm kayıtlar / Belirli tarih aralığı / Filtrelenmiş Tablo (varsayılan).
+    const f = h('input', { type: 'date', value: App.meta.today.slice(0, 8) + '01', disabled: true }), g = h('input', { type: 'date', value: App.meta.today, disabled: true });
+    const radio = (val, text, checked) => h('label', { class: 'chk', style: { display: 'flex', gap: '8px', alignItems: 'center' } }, h('input', { type: 'radio', name: 'cashpdfmode', value: val, checked, onchange: () => { f.disabled = g.disabled = val !== 'range'; } }), h('span', {}, text));
+    const modeOf = () => (document.querySelector('input[name="cashpdfmode"]:checked') || {}).value || 'filtered';
+    const w = Win.open({ title: 'Nakit Kasa PDF tarih aralığı', width: 480, height: 330,
+      body: h('div', { style: { display: 'grid', gap: '8px', padding: '6px' } }, h('div', { style: { fontWeight: 700, color: '#102a56', fontSize: '14px', marginBottom: '4px' } }, 'PDF çıktısına alınacak tarih aralığını seçin.'),
+        radio('all', 'Tüm kayıtlar', false), radio('range', 'Belirli tarih aralığı', false), radio('filtered', 'Filtrelenmiş Tablo', true), field('Başlangıç', f), field('Bitiş', g)),
+      foot: [h('span', { class: 'mid' }), h('button', { class: 'btn', onclick: () => w.close() }, 'Vazgeç'), h('button', { class: 'btn dark', onclick: () => {
+        const mode = modeOf(); let rows, sub;
+        if (mode === 'range') {
+          if (!f.value || !g.value) { toast('Başlangıç ve bitiş tarihini seçin.'); return; }
+          if (f.value > g.value) { toast('Başlangıç tarihi bitiş tarihinden sonra olamaz.'); return; }
+          rows = d.rows.filter(r => r.date >= f.value && r.date <= g.value); sub = `${cu} · ${dd(f.value)} - ${dd(g.value)}`;
+        } else if (mode === 'all') { rows = d.rows; sub = `${cu} · Tüm kayıtlar`; }
+        else { rows = t.getView(); sub = `${cu} · Filtrelenmiş tablo`; }
+        if (!rows.length) { toast('Seçilen aralıkta yazdırılacak kayıt bulunamadı.'); return; }
+        const m = t.matrix(rows); Print.table('Nakit Kasa Raporu', sub, m.headers.map((l, i) => ({ label: l, align: m.aligns[i] })), m.rows); w.close(); } }, 'PDF oluştur')] });
   };
   upd();
   host.append(h('div', { class: 'titlebar' }, field('Para birimi', curSel), h('button', { class: 'btn light', onclick: () => colBox.classList.toggle('hidden') }, 'Sütunlar'), sumLine,
@@ -414,7 +473,10 @@ async function openAccountMovements(id, name) {
   const sm = (lbl, a) => `${lbl}: TL ${fmt(a[0])} | USD ${fmt(a[1])} | EURO ${fmt(a[2])}`;
   const w = Win.open({ title: `Hesap Hareketleri - ${name}`, width: 1100, height: 640,
     body: h('div', { style: { display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, gap: '8px' } }, h('div', { class: 'summary', style: { textAlign: 'left', lineHeight: 1.7 } }, `${A.kind || ''} · ${cs} · ${A.account_number || ''}`, h('br'), `Açılış bakiyesi: ${fmt(d.opening)} ${cs}`, h('br'), sm('Gelir', d.income_totals), h('br'), sm('Gider', d.expense_totals), h('br'), sm('Bakiye', d.balances)), t.host),
-    foot: [h('button', { class: 'btn', onclick: () => t.exportExcel(`${name}_hareketler.xlsx`) }, 'Excel'), h('button', { class: 'btn dark', onclick: () => t.print(`Hesap Hareketleri - ${name}`, '') }, 'PDF'), h('span', { class: 'mid' }), h('button', { class: 'btn', onclick: () => w.close() }, 'Kapat')] });
+    foot: [h('button', { class: 'btn', onclick: () => t.exportExcel(`${name}_hareketler.xlsx`) }, 'Excel'), h('button', { class: 'btn dark', onclick: () => t.print(`Hesap Hareketleri - ${name}`, '') }, 'PDF'),
+      // Kredi Kartı hesabında yalnızca Provizyon kayıtları listelenir; bu düğme Gelirler'in "Kredi Kartı" sütununda (Giderler'de TİP'inde) "Kredi Kartı" geçen tüm kayıtları gösterir.
+      ...(d.is_card ? [h('button', { class: 'btn', onclick: async () => { try { const c = await App.api('/api/accounts/card-movements'); t.setRows(c.rows); if (!c.rows.length) toast('Kredi Kartı sütununda Kredi Kartı geçen kayıt bulunamadı.'); } catch (e) { toast(e.message); } } }, 'Tüm Kredi Kartı Hareketleri')] : []),
+      h('span', { class: 'mid' }), h('button', { class: 'btn', onclick: () => w.close() }, 'Kapat')] });
 }
 Pages.accounts = async host => {
   host.append(titlebar('Banka / Hesaplar', 'Özet kartlar · Kartlara tıklayarak hesapları filtreleyin · Çift tık: hesap hareketleri'));

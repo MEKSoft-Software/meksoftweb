@@ -466,7 +466,7 @@ const Edit = (() => {
   const empFields = () => [
     { key: 'employee_no', label: 'Sicil No' }, { key: 'full_name', label: 'Ad Soyad', req: true },
     { key: 'department', label: 'Birim', list: distinct('employees', 'department') }, { key: 'position', label: 'Görev / Ünvan', list: distinct('employees', 'position') },
-    { key: 'phone', label: 'Telefon' }, { key: 'email', label: 'E-posta' },
+    { key: 'phone', label: 'Telefon' }, { key: 'address', label: 'Adres' }, { key: 'email', label: 'E-posta' }, { key: 'education', label: 'Mezuniyet' },
     { key: 'birth_date', label: 'Doğum Tarihi', type: 'date' }, { key: 'hire_date', label: 'İşe Giriş Tarihi', type: 'date' }, { key: 'exit_date', label: 'İşten Çıkış Tarihi', type: 'date' },
     { key: 'status', label: 'Durum', type: 'select', options: union(['Aktif', 'Pasif'], distinct('employees', 'status')) }, { key: 'note', label: 'Not', type: 'textarea' }];
   const editEmployee = id => {

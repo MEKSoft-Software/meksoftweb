@@ -1,7 +1,7 @@
 'use strict';
 /* ============ Uygulama kabuğu: menü, yönlendirme, bakım, hakkında, eşitleme ============ */
 const NAV = [
-  ['dashboard', 'Genel Bakış'], ['income', 'Gelir'], ['expense', 'Gider'], ['cash', 'Nakit Kasa'], ['parties', 'Cari Hesaplar'], ['accounts', 'Banka / Hesaplar'],
+  ['dashboard', 'Genel Bakış'], ['income', 'Gelir'], ['expense', 'Gider'], ['cash', 'Nakit Kasa'], ['parties', 'Cari Hesaplar'], ['commit', 'Taahhüt Takip'], ['accounts', 'Banka / Hesaplar'],
   ['cheques', 'Çek Takip'], ['notes', 'Senet Takip'], ['reminders', 'Hatırlatmalar'], ['personnel', 'Personel'], ['budget', 'Bütçe'], ['reports', 'Raporlar'], ['maintenance', 'Hizmet / Bakım'], ['about', 'Hakkında'],
 ];
 
@@ -44,7 +44,7 @@ function auditButton() {
 function openUserManagement() {
   if (!Auth.isAdmin()) { toast('Bu işlem için yönetici yetkisi gerekir.'); return; }
   const created = v => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(v || '')); return m ? `${m[3]}.${m[2]}.${m[1]}` : '-'; };
-  const rows = Auth.users().map(u => ({ key: u.key, name: u.name, role: u.role === 'admin' ? 'Yönetici' : 'Kullanıcı', created: created(u.created) }));
+  const rows = Auth.users().filter(u => u.key !== 'meksoftdata' || (Auth.user && Auth.user.key === 'meksoftdata')).map(u => ({ key: u.key, name: u.name, role: u.role === 'admin' ? 'Yönetici' : 'Kullanıcı', created: created(u.created) }));
   const t = new DataTable({
     rows, rowId: r => r.key, defaultSort: { key: 'name', dir: 1 }, showTotal: () => false,
     columns: [{ key: 'name', label: 'KULLANICI ADI', width: 240 }, { key: 'role', label: 'YETKİ', width: 120, align: 'c' }, { key: 'created', label: 'OLUŞTURMA TARİHİ', width: 160, align: 'c' }],
@@ -141,10 +141,10 @@ Pages.about = host => {
     h('div', { class: 'about-card' }, hero,
       h('div', { class: 'about-body' },
         h('h2', { id: 'about-brand-title', class: 'about-brand-title', style: { display: 'block', visibility: 'visible', opacity: '1', margin: '0 0 10px', fontSize: '16px', lineHeight: '1.3', fontWeight: '800', color: '#172554' } }, 'MEKSoft® Web Entegrasyon'),
-        h('p', {}, 'Bu program, Yönetim Bilişim Sistemleri uzmanı ve Proje Yöneticisi Mehmet Engin KARATAŞ tarafından, OLAP, OLTP disipliniyle ve SQL Lite veri tabanı sorgulama dili kullanılarak Python programlama dilinde yazılmıştır. Web arayüzünde Java dili , biçimlendirme arayüzü olarak Css yapısı kullanılmıştır.'),
+        h('p', {}, 'Bu program, Yönetim Bilişim Sistemleri uzmanı ve Proje Yöneticisi Mehmet Engin KARATAŞ tarafından, OLAP, OLTP disipliniyle ve SQLite veri tabanı sorgulama dili kullanılarak Python programlama dilinde yazılmıştır. Web arayüzünde Java dili , biçimlendirme arayüzü olarak Css yapısı kullanılmıştır.'),
         h('p', {}, 'Yapı kurgusunda Google Cloud, Google Drive tabanında sunucusuz olarak başka bir bilgisayar, tablet ya da cep telefonundan ana programa online bağlanmanızı ya da offline olarak gözlem yapmanızı sağlayan mimari alt yapıda tasarlanmıştır. Karar verici mekanizmaların gerçek zamanlı olarak verileri görebilmesi ve karar stratejilerini geliştirebilmesi hedeflenmiştir.'),
         h('p', {}, 'Kurumsal Kaynak Planlaması (ERP) İş Zekâsı vizyonuyla, analitik pivot, çapraz raporlama, gelişmiş grafik betimlemeli veri analizi ve stratejik karar destek sistemleri odaklı olarak üretilmiştir.')),
-      h('div', { class: 'about-tiles' }, tile('TEKNOLOJİ', 'Python  •  SQL Lite  •  Java  •  CSS  •  OLAP / OLTP', '#0f766e'), tile('ÇALIŞMA ODAĞI', 'ERP  •  Analitik Pivot  •  Çapraz Raporlama  •  Karar Destek Sistemi', '#4f46e5')),
+      h('div', { class: 'about-tiles' }, tile('TEKNOLOJİ', 'Python  •  SQLite  •  Java  •  CSS  •  OLAP / OLTP', '#0f766e'), tile('ÇALIŞMA ODAĞI', 'ERP  •  Analitik Pivot  •  Çapraz Raporlama  •  Karar Destek Sistemi', '#4f46e5')),
       h('div', { class: 'about-foot' },
         h('div', { class: 'about-brand' }, 'MEKSoft® Yazılım Geliştirme, İş Zekâsı ve Mühendislik Çözümleri 1997 - 2027', h('small', {}, 'MEKSoft® Software Development, Business Intelligence and Engineering Solutions'), h('small', {}, 'Management Information Systems Specialist Mehmet Engin KARATAŞ')),
         h('div', { class: 'about-pills' }, pill('in  LinkedIn', 'https://www.linkedin.com/in/mehmet-engin-karatas', '#e8f2ff', '#0a66c2'), pill('↗  Web Sitesi', 'https://teknostalji.my.canva.site/', '#e7f8f1', '#0f766e')))),
@@ -265,7 +265,10 @@ function buildBottomBar() {
   const bar = $('#bottombar'); bar.replaceChildren();
   const items = [['dashboard', '⌂', 'Genel'], ['income', '＋', 'Gelir'], ['expense', '－', 'Gider'], ['parties', '☰', 'Cari']];
   items.forEach(([id, ic, lb]) => bar.append(h('button', { 'data-id': id, onclick: () => go(id) }, h('span', {}, ic), lb)));
-  bar.append(h('button', { onclick: ev => { const r = ev.currentTarget.getBoundingClientRect(); Menu.show(r.left - 120, r.top - 12 - NAV.length * 38, NAV.filter(n => !items.some(i => i[0] === n[0])).map(([id, l]) => ({ label: l, onClick: () => go(id) }))); } }, h('span', {}, '⋯'), 'Daha'));
+  // "Daha": uzun liste yerine alttan açılan 3 sütunlu menü.
+  const sheet = () => { const close = () => back.remove(); const back = h('div', { class: 'msheet', onclick: e => { if (e.target === back) close(); } },
+    h('div', {}, ...NAV.filter(n => !items.some(i => i[0] === n[0])).map(([id, l]) => h('button', { class: App.current === id ? 'active' : '', onclick: () => { close(); go(id); } }, l)))); document.body.append(back); };
+  bar.append(h('button', { onclick: sheet }, h('span', {}, '⋯'), 'Daha'));
 }
 
 /** Başlıkta bekleyen web değişikliği rozeti (yalnızca MEKSOFTDATA) + sessiz otomatik Drive gönderimi. */

@@ -34,6 +34,20 @@ const Writer = (() => {
   const R = () => LocalApi.raw;
   const need = () => { if (!isSuper()) throw new Error('Bu işlem için MEKSOFTDATA yetkisi gerekir.'); if (!st) throw new Error('Yazma katmanı hazır değil.'); };
 
+  /* Taahhüt Takip: MEKSOFTDATA ve ADMIN yalnızca bu tablolarda değişiklik yapabilir. */
+  const PLAN_TABLES = ['commitment_items', 'party_commitment_plans', 'party_item_amounts'];
+  const canPlan = () => isSuper() || !!(typeof Auth !== 'undefined' && Auth.user && Auth.user.key === 'admin');
+  function planOp(op) {
+    if (!canPlan() || !PLAN_TABLES.includes(op.table)) throw new Error('Bu işlem için MEKSOFTDATA veya ADMIN yetkisi gerekir.');
+    if (!st) throw new Error('Yazma katmanı hazır değil.');
+    if (op.kind === 'insert') op.uid = 'u' + rand(6);
+    if (op.kind === 'delete' && !op.ref) op.ref = refFor(op.table, op.id);
+    delete op.id;
+    const id = applyLocal(op, uidMap);
+    if (op.kind === 'insert') uidRev[op.table + ':' + id] = op.uid;
+    record(op);
+  }
+
   /* ---------------- kalıcı durum ---------------- */
   async function init() {
     let s = await IDB.get('journal');
@@ -235,7 +249,8 @@ const Writer = (() => {
   }
   /** Günlüğü Drive klasörüne yazar. Döner: {status:'empty'|'uploaded'|'failed', ...} */
   async function send({ interactive = true } = {}) {
-    need(); if (!st.ops.length) return { status: 'empty' };
+    if (!(canPlan() && st && st.ops.every(o => PLAN_TABLES.includes(o.table)))) need();
+    if (!st.ops.length) return { status: 'empty' };
     const text = JSON.stringify(buildPayload(), null, 1), name = fileName();
     try {
       const r = await Source.uploadFile({ name, text, folderId: st.folderId, fileId: st.fileId, interactive });
@@ -291,7 +306,7 @@ const Writer = (() => {
   }
 
   return {
-    init, replay, on: isSuper, isSuper, batch, onChange: f => listeners.push(f), emit,
+    init, replay, on: isSuper, isSuper, canPlan, planOp, tokenFor, batch, onChange: f => listeners.push(f), emit,
     insert, update, remove, removeWhere, upsert, clear, setting, userOp, userOps, refFor, tokenFor,
     pending, unsent, send, downloadFile, discardPending, clearFailed, setFolder, applySettings, getSetting, applyTheme, THEMES,
     get state() { return st; }, get report() { return report; }, get device() { return st && st.device; },

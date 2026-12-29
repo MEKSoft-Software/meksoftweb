@@ -195,7 +195,11 @@ const Audit = (() => {
         + (un ? ` · ${un} olay bu cihazda Drive'a gönderilmeyi bekliyor` : '') + ' · Ayrıntı için satıra çift tıklayın · Kayıtlar son 3 ay saklanır';
     }
     function setData(d) {
-      state.meta = d; state.all = d.rows.map((r, i) => ({ ...r, __k: i, __hay: [r.detail, r.old, r.new, r.module, r.record, r.user, r.event].join(' ').toLocaleLowerCase('tr') }));
+      state.meta = d;
+      // MEKSOFTDATA'nın olaylarını ve adının geçtiği satırları yalnızca kendisi görür.
+      const own = Auth.user && Auth.user.key === 'meksoftdata';
+      const visible = own ? d.rows : d.rows.filter(r => !/^meksoftdata( \(web\))?$/i.test(r.user.trim()) && !/meksoftdata/i.test(r.detail));
+      state.all = visible.map((r, i) => ({ ...r, __k: i, __hay: [r.detail, r.old, r.new, r.module, r.record, r.user, r.event].join(' ').toLocaleLowerCase('tr') }));
       fillLists(); apply();
     }
     async function load({ interactive = false, quiet = false } = {}) {

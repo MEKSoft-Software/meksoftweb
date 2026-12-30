@@ -78,7 +78,7 @@ const Ch = {
       if (frac > 0.04) { const [lx, ly] = pt((a0 + a1) / 2, (R + r) / 2 + (donut ? 0 : R * 0.2)); s += `<text x="${lx}" y="${ly + 4}" text-anchor="middle" fill="#fff" font-weight="700" font-size="11" pointer-events="none">%${(frac * 100).toLocaleString('tr-TR', { maximumFractionDigits: 1 })}</text>`; }
       a0 = a1;
     });
-    if (donut && center) s += `<text x="${cx}" y="${cy - 2}" text-anchor="middle" font-size="12" fill="#64748b">Toplam</text><text x="${cx}" y="${cy + 16}" text-anchor="middle" font-weight="700" font-size="14" fill="#0f172a">${esc(center)}</text>`;
+    if (donut && center) s += `<text x="${cx}" y="${cy - 2}" text-anchor="middle" font-size="12" fill="#64748b">Toplam</text><text x="${cx}" y="${cy + 16}" text-anchor="middle" font-weight="700" font-size="${Math.max(8, Math.min(14, r * 3.2 / String(center).length))}" fill="#0f172a">${esc(center)}</text>`;
     if (values) { // özet listesi: ad + tutar (dar ekranda tutar adın altında)
       const lx = w - legW + 6, two = legW < 300, step = two ? 32 : 20, money = v => `${plain ? String(Math.round(v)) : fmt(v)}${unit ? ' ' + unit : ''}`;
       const fit = Math.max(1, Math.floor((hh - top - 10) / step)), rows = items.length > fit ? Math.max(1, fit - 1) : items.length;

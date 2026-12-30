@@ -300,17 +300,37 @@ function financialTab(p, inc, exp) {
 
 /* ---------------- Gelir / Gider Raporları (pivot + boyutlar) ---------------- */
 const DIMS = {
-  income: [['GELDİĞİ KAYNAK', 'source'], ['TİP (banka, çek, senet, nakit)', 'type'], ['ÇEK-SENET TAHSİL DURUMU', 'collection_status'], ['İNFAK TÜRÜ', 'infak_type'], ['İLÇE / ŞAHIS / GÖREV', 'district_person_task'], ['Bütçe Kalem Sınıfı', 'budget_class'], ['AD, SOYAD', 'person_name']],
+  income: [['GELDİĞİ KAYNAK', 'source'], ['TİP (banka, çek, senet, nakit)', 'type'], ['Çek-Senet Tahsil Durumu', 'collection_status'], ['İNFAK TÜRÜ', 'infak_type'], ['İLÇE / ŞAHIS / GÖREV', 'district_person_task'], ['Bütçe Kalem Sınıfı', 'budget_class'], ['AD, SOYAD', 'person_name']],
   expense: [['Harcamayı Yapan Birim', 'unit'], ['HARCAMA TİPİ 1', 'expense_type1'], ['HARCAMA TİPİ 2', 'expense_type2'], ['PLAKA', 'plate'], ['Çıktığı Kaynak', 'source'], ['TİP (banka, çek, senet, nakit)', 'type'], ['İlçe / Şahıs', 'district_person'], ['Bütçe Kalem Sınıfı', 'budget_class'], ['Harcamayı Yapan Kişi', 'person_name']],
 };
 function dimTabs(p, kind, data) {
   const isInc = kind === 'income', dims = DIMS[kind], theme = isInc ? 'income' : 'exp';
-  const defs = [{ label: 'Pivot Tablo', noscroll: true, build: pp => pivotTab(pp, kind, data) }, ...dims.map(([label, key]) => ({ label: label.charAt(0) + label.slice(1).toLocaleLowerCase('tr'), noscroll: true, build: pp => dimReport(pp, kind, data, label, key) }))];
+  const defs = [{ label: 'Pivot Tablo', noscroll: true, build: pp => pivotTab(pp, kind, data) }, ...dims.map(([label, key]) => ({ label: key === 'collection_status' ? label : label.charAt(0) + label.slice(1).toLocaleLowerCase('tr'), noscroll: true, build: pp => dimReport(pp, kind, data, label, key) }))];
   tabs(p, defs, { cls: isInc ? 'income' : 'expense' });
+}
+// "Dağılım" düğmesi: sekme alanı -> varsayılan alt kırılım alanı
+const SUB_DIM = { expense: { unit: 'expense_type1', expense_type1: 'expense_type2', budget_class: 'expense_type1', person_name: 'expense_type1' }, income: { budget_class: 'infak_type' } };
+// Simit için ilk 14 kalem + "Diğer"; ortadaki toplam tüm kalemleri kapsar.
+const unspecified = v => /belirtilmemi/i.test(v);
+function donutSvg(items, w, hh, title) {
+  const list = items.filter(i => i.value > 0).sort((a, b) => b.value - a.value), rest = list.slice(15);
+  const shown = rest.length ? [...list.slice(0, 14), { label: 'Diğer', value: sum(list.slice(14), i => i.value) }] : list;
+  return Ch.pie(shown, { w, h: hh, title, values: true, boldValues: false, center: `${fmt(sum(list, i => i.value))} TL` });
+}
+function openBreakdown(kind, label, key, selected) {
+  if (!selected.length) return toast('Önce tablodan bir satır seçin.');
+  const rows = selected.flatMap(r => r.rows), dims = DIMS[kind].filter(d => d[1] !== key);
+  const name = selected.length === 1 ? selected[0].cat : `${selected.length} satır`;
+  let child = SUB_DIM[kind][key];
+  const cb = chartBox((w, hh) => donutSvg([...groupBy(rows, r => nz(r[child])).entries()].filter(([k]) => !(['unit', 'expense_type1'].includes(key) && ['plate', 'district_person'].includes(child) && unspecified(k))).map(([k, x]) => ({ label: k, value: sum(x, r => r.rtl) })), w, hh, `${name} — ${dims.find(d => d[1] === child)[0]}`), `${label} Dağılımı`);
+  const pick = sel(dims.map(([l, k]) => [k, l]), child, v => { child = v; cb.redraw(); });
+  Win.open({ title: `Dağılım — ${label}: ${name}`, width: 900, height: 600,
+    body: h('div', { style: { display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, gap: '6px' } }, h('label', {}, 'Alt kırılım: ', pick), h('div', { style: { flex: 1, minHeight: '320px', display: 'flex', flexDirection: 'column' } }, cb)) });
 }
 function dimReport(p, kind, data, label, key) {
   const exclUnspec = ['plate', 'district_person_task'].includes(key) && kind === 'expense' || key === 'collection_status';
-  const groups = [...groupBy(data.rows, r => nz(r[key])).entries()].map(([k, rows]) => ({ cat: k, n: rows.length, tl: sum(rows, r => r.rtl), usd: sum(rows, r => r.rusd), eur: sum(rows, r => r.reur), rows }));
+  const groups = [...groupBy(data.rows, r => nz(r[key])).entries()].map(([k, rows]) => ({ cat: k, n: rows.length, tl: sum(rows, r => r.rtl), usd: sum(rows, r => r.rusd), eur: sum(rows, r => r.reur), rows }))
+    .filter(g => !(unspecified(g.cat) && (kind === 'expense' ? ['plate', 'district_person'].includes(key) : key === 'collection_status')));
   const t = new DataTable({
     rows: groups, rowId: r => r.cat, numbering: true, theme: kind === 'income' ? 'income' : 'exp', defaultSort: { key: 'tl', dir: -1 },
     columns: [{ key: 'cat', label, width: 240 }, { key: 'n', label: 'İŞLEM ADEDİ', type: 'num', align: 'r', width: 110 }, { key: 'tl', label: 'TL', type: 'num', align: 'r', width: 140, fmt: r => fmt(r.tl) }, { key: 'usd', label: 'USD', type: 'num', align: 'r', width: 120, fmt: r => fmt(r.usd) }, { key: 'eur', label: 'EURO', type: 'num', align: 'r', width: 120, fmt: r => fmt(r.eur) }],
@@ -321,13 +341,13 @@ function dimReport(p, kind, data, label, key) {
   });
   const fn = (w, hh) => {
     const src = (t.getSelected().length ? t.getSelected() : t.getView()).filter(r => !(exclUnspec && fk(r.cat).startsWith('belirtilmemi')) && r.tl > 0).sort((a, b) => b.tl - a.tl).slice(0, 20);
-    return `<div style="display:flex;gap:8px">${Ch.barH(src.map(r => ({ label: r.cat, value: r.tl })), { w: Math.floor(w * 0.55), h: hh, title: `${label} - TL`, color: isIncome() ? Ch.INC : Ch.EXP })}${Ch.pie(src.map(r => ({ label: r.cat, value: r.tl })), { w: Math.floor(w * 0.43), h: hh, title: 'Dağılım', values: true, boldValues: false })}</div>`;
+    return `<div style="display:flex;gap:8px">${Ch.barH(src.map(r => ({ label: r.cat, value: r.tl })), { w: Math.floor(w * 0.55), h: hh, title: `${label} - TL`, color: isIncome() ? Ch.INC : Ch.EXP })}${donutSvg((t.getSelected().length ? t.getSelected() : t.getView()).filter(r => !(exclUnspec && fk(r.cat).startsWith('belirtilmemi'))).map(r => ({ label: r.cat, value: r.tl })), Math.floor(w * 0.43), hh, 'Dağılım')}</div>`;
   };
   const isIncome = () => kind === 'income';
   const cb = chartBox(fn, `${label} Raporu`); t.o.onSelect = rows => { App.setSelection(selSummaryOf(rows)); cb.redraw && cb.redraw(); };
   // Sütun filtresi uygulandığında / temizlendiğinde grafik anında yeni görünümle yeniden çizilir.
   t.o.onView = () => { cb.redraw && cb.redraw(); };
-  p.append(h('div', { class: 'titlebar' }, h('button', { class: 'btn', onclick: () => t.exportExcel(`${label}.xlsx`) }, 'Excel'), h('button', { class: 'btn dark', onclick: () => t.print(`${isIncome() ? 'Gelir' : 'Gider'} Raporu - ${label}`, '') }, 'PDF'), h('span', { class: 'muted' }, 'Satıra çift tıklayınca kayıtlar açılır; grafiğe çift tıklayınca büyür.')),
+  p.append(h('div', { class: 'titlebar' }, h('button', { class: 'btn', onclick: () => t.exportExcel(`${label}.xlsx`) }, 'Excel'), SUB_DIM[kind][key] ? h('button', { class: 'btn primary', onclick: () => openBreakdown(kind, label, key, t.getSelected()) }, 'Dağılım') : null, h('button', { class: 'btn dark', onclick: () => t.print(`${isIncome() ? 'Gelir' : 'Gider'} Raporu - ${label}`, '') }, 'PDF'), h('span', { class: 'muted' }, 'Satıra çift tıklayınca kayıtlar açılır; grafiğe çift tıklayınca büyür.')),
     h('div', { class: 'split', style: { marginTop: 0 } }, h('div', { class: 'box' }, t.host), h('div', { class: 'box' }, cb)));
 }
 function pivotTab(p, kind, data) {

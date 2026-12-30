@@ -171,9 +171,11 @@ const Print = {
     const al = i => headers[i].align === 'r' ? 'r' : headers[i].align === 'c' ? 'c' : '';
     const o = opts || {}, colBg = o.colBg || {};
     const st = (i, ri) => { const bg = colBg[i] || (o.zebra && ri != null ? o.zebra[ri % 2] : ''), fg = ri != null && o.rowColors && o.rowColors[ri]; return bg || fg ? ` style="${bg ? 'background:' + bg + ';' : ''}${fg ? 'color:' + fg + ';' : ''}-webkit-print-color-adjust:exact;print-color-adjust:exact"` : ''; };
+    const tc = i_ => { const t = i_ || ''; return (t.includes('r') ? 'color:#dc2626;' : t.includes('g') ? 'color:#15803d;' : '') + (t.includes('b') ? 'font-weight:700;' : ''); };
+    const tn = (i, ri) => { const c = tc(ri == null ? (o.totalStyles || [])[i] : ((o.styles || [])[ri] || [])[i]); return c ? ` style="${c}-webkit-print-color-adjust:exact;print-color-adjust:exact"` : st(i, ri); };
     const head = headers.map(c => `<th>${esc(c.label)}</th>`).join('');
-    const body = rows.map((r, ri) => `<tr>${r.map((v, i) => `<td class="${al(i)}"${st(i, ri)}>${esc(v)}</td>`).join('')}</tr>`).join('');
-    const tot = totalRows.map(r => `<tr class="total">${r.map((v, i) => `<td class="${al(i)}"${st(i, null)}>${esc(v)}</td>`).join('')}</tr>`).join('');
+    const body = rows.map((r, ri) => `<tr>${r.map((v, i) => `<td class="${al(i)}"${tn(i, ri)}>${esc(v)}</td>`).join('')}</tr>`).join('');
+    const tot = totalRows.map(r => `<tr class="total">${r.map((v, i) => `<td class="${al(i)}"${tn(i, null)}>${esc(v)}</td>`).join('')}</tr>`).join('');
     Print.open(title, `<h1>${esc(title)}</h1><div class="sub">${esc(subtitle || '')} — ${new Date().toLocaleString('tr-TR')}</div><table><thead><tr>${head}</tr></thead><tbody>${body}${tot}</tbody></table>`, landscape);
   },
   chart(title, svg) { Print.open(title, `<h1>${esc(title)}</h1><div class="sub">${new Date().toLocaleString('tr-TR')}</div>${svg}`, true); },
@@ -483,15 +485,24 @@ class DataTable {
       if (c.type === 'date') { const raw = String(this.cellVal(r, c) ?? ''); if (parseIso(raw)) return { d: raw.slice(0, 10) }; }
       return toNum(m.rows[ri][i], i);
     }));
+    const tones = this.tones(m.vc, t);
     const totals = t ? [m.vc.map((c, i) => { const v = t[c.key]; if (v == null || v === '') return ''; return numCols[i] ? toNum(String(v), i) : String(v); })] : [];
-    return Xlsx.download(name, { headers: m.headers, rows, totals, aligns: m.aligns }).catch(e => { console.error(e); toast('Excel dosyası oluşturulamadı: ' + (e.message || e)); });
+    return Xlsx.download(name, { headers: m.headers, rows, totals, aligns: m.aligns, ...tones }).catch(e => { console.error(e); toast('Excel dosyası oluşturulamadı: ' + (e.message || e)); });
+  }
+  /** Ekrandaki renk/kalınlık sınıflarını dışa aktarıma taşır: r=kırmızı, g=yeşil, b=kalın. */
+  tones(vc, t) {
+    const tone = cls => (/c-late|c-red/.test(cls) ? 'r' : /c-done/.test(cls) ? 'g' : '') + (/c-kalan|c-red/.test(cls) ? 'b' : '');
+    return {
+      styles: this.view.map(r => vc.map(c => tone(`${this.o.rowClass ? this.o.rowClass(r) || '' : ''} ${c.cls ? c.cls(r) || '' : ''}`))),
+      totalStyles: t ? vc.map(c => tone(c.totalCls || '')) : [],
+    };
   }
   exportCSV(name = 'tablo.xlsx') { return this.exportExcel(name); }   // eski çağrılar için uyumluluk
   printData() {
     const m = this.matrix(this.view); const t = this.totalCells();
     return { headers: m.headers.map((l, i) => ({ label: l, align: m.aligns[i] })), rows: m.rows, totals: t ? [m.vc.map(c => t[c.key] ?? '')] : [] };
   }
-  print(title, subtitle, opts) { const d = this.printData(); Print.table(title, subtitle, d.headers, d.rows, d.totals, true, opts); }
+  print(title, subtitle, opts) { const d = this.printData(); Print.table(title, subtitle, d.headers, d.rows, d.totals, true, { ...opts, ...this.tones(this.matrix(this.view).vc, this.totalCells()) }); }
 
   /* ---- Excel tipi başlık filtresi ---- */
   openFilter(c, x, y) {

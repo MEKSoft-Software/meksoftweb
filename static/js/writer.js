@@ -34,11 +34,11 @@ const Writer = (() => {
   const R = () => LocalApi.raw;
   const need = () => { if (!isSuper()) throw new Error('Bu işlem için MEKSOFTDATA yetkisi gerekir.'); if (!st) throw new Error('Yazma katmanı hazır değil.'); };
 
-  /* Taahhüt Takip: MEKSOFTDATA ve ADMIN yalnızca bu tablolarda değişiklik yapabilir. */
+  /* Taahhüt Takip: yalnızca MEKSOFTDATA bu tablolarda değişiklik yapabilir. */
   const PLAN_TABLES = ['commitment_items', 'party_commitment_plans', 'party_item_amounts'];
-  const canPlan = () => isSuper() || !!(typeof Auth !== 'undefined' && Auth.user && Auth.user.key === 'admin');
+  const canPlan = () => isSuper();
   function planOp(op) {
-    if (!canPlan() || !PLAN_TABLES.includes(op.table)) throw new Error('Bu işlem için MEKSOFTDATA veya ADMIN yetkisi gerekir.');
+    if (!canPlan() || !PLAN_TABLES.includes(op.table)) throw new Error('Bu işlem için MEKSOFTDATA yetkisi gerekir.');
     if (!st) throw new Error('Yazma katmanı hazır değil.');
     if (op.kind === 'insert') op.uid = 'u' + rand(6);
     if (op.kind === 'delete' && !op.ref) op.ref = refFor(op.table, op.id);

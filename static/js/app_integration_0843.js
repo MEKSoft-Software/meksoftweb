@@ -1,8 +1,8 @@
 'use strict';
 /* ============ Uygulama kabuğu: menü, yönlendirme, bakım, hakkında, eşitleme ============ */
 const NAV = [
-  ['dashboard', 'Genel Bakış'], ['income', 'Gelir'], ['expense', 'Gider'], ['cash', 'Nakit Kasa'], ['parties', 'Cari Hesaplar'], ['commit', 'Taahhüt Takip'], ['accounts', 'Banka / Hesaplar'],
-  ['cheques', 'Çek Takip'], ['notes', 'Senet Takip'], ['reminders', 'Hatırlatmalar'], ['personnel', 'Personel'], ['budget', 'Bütçe'], ['reports', 'Raporlar'], ['maintenance', 'Hizmet / Bakım'], ['about', 'Hakkında'],
+  ['dashboard', 'Genel Bakış'], ['income', 'Gelir'], ['expense', 'Gider'], ['cash', 'Nakit Kasa'], ['parties', 'Cari Hesaplar'], ['accounts', 'Banka / Hesaplar'],
+  ['cheques', 'Çek Takip'], ['notes', 'Senet Takip'], ['commit', 'Taahhüt Takip'], ['reminders', 'Hatırlatmalar'], ['personnel', 'Personel'], ['budget', 'Bütçe'], ['reports', 'Raporlar'], ['maintenance', 'Hizmet / Bakım'], ['about', 'Hakkında'],
 ];
 
 Pages.maintenance = async host => {

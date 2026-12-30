@@ -67,6 +67,8 @@
     return rows;
   }
 
+  // Farklı para birimleri toplanmaz; her biri ayrı yazılır.
+  const total = (v, get) => { const used = CURS.filter(c => v.some(r => r.cur === c)); return used.map(c => fmt(add(v.filter(r => r.cur === c).map(get))) + (used.length > 1 ? ' ' + c : '')).join(' · '); };
   const money = (key, label, width = 120) => ({ key, label, width, type: 'num', align: 'r', fmt: r => r[key] ? fmt(r[key]) : '' });
   Pages.commit = host => {
     host.append(titlebar('Taahhüt Takip', 'Cari kartlardaki taahhütlerin aylık vade, ödeme ve gecikme takibi.'));
@@ -79,14 +81,18 @@
     const summary = h('div', { class: 'note' }), title = h('b', {}, 'Aylık döküm için bir kayıt seçin.');
     const detail = new DataTable({ rows: [], rowId: r => r.id, showTotal: () => false,
       columns: [{ key: 'month', label: 'AY', width: 90, get: r => r.id, fmt: r => r.month }, money('due', 'VADE TUTARI'), money('pay', 'O AY ÖDEME'), money('applied', 'KAPANAN'), money('remaining', 'KALAN'), { key: 'state', label: 'DURUM', width: 160 }] });
-    const table = new DataTable({ rows: [], rowId: r => r.id, defaultSort: { key: 'name', dir: 1 }, showTotal: () => false,
+    const table = new DataTable({ rows: [], rowId: r => r.id, rowClass: r => r.state === 'Gecikmiş' ? 'c-late' : r.state === 'Tamamlandı' ? 'c-done' : '', defaultSort: { key: 'name', dir: 1 }, showTotal: () => true, onView: t => summarize(t),
+      totalRow: v => ({ name: 'GENEL TOPLAM', ...Object.fromEntries(['due', 'paid', 'remaining', 'overdue'].map(k => [k, total(v, r => r[k])])), omonths: String(v.reduce((s, r) => s + r.omonths, 0)) }),
       onSelect: s => { const r = s[0]; title.textContent = r ? `${r.name} — ${r.item} (${year}, ${r.cur})` + (r.credit ? ` · Fazla ödeme: ${fmt(r.credit)}` : '') : 'Aylık döküm için bir kayıt seçin.'; detail.setRows(r ? r.months : []); },
       columns: [{ key: 'name', label: 'AD / CARİ KART', width: 220 }, { key: 'item', label: 'KALEM', width: 140 }, { key: 'cur', label: 'BİRİM', width: 60, align: 'c' }, { key: 'mode', label: 'HESAP', width: 90, align: 'c' },
         money('due', 'YILLIK TAAHHÜT'), money('paid', 'ÖDENEN'), money('remaining', 'KALAN'), money('overdue', 'GECİKEN TUTAR'), { key: 'omonths', label: 'GECİKEN AY', width: 90, align: 'c' }, { key: 'state', label: 'DURUM', width: 110 }] });
     function show() {
       const needle = fold(search.value);
       const list = rows.filter(r => r.group === group && (!itemSel.value || r.item === itemSel.value) && (!needle || fold(r.name).includes(needle)) && (!lateOnly.checked || r.omonths));
-      table.setRows(list); detail.setRows([]); title.textContent = 'Aylık döküm için bir kayıt seçin.';
+      table.setRows(list); summarize(); detail.setRows([]); title.textContent = 'Aylık döküm için bir kayıt seçin.';
+    }
+    function summarize(t = table) {
+      const list = t.view;
       const totals = CURS.map(c => { const p = list.filter(r => r.cur === c); const t = k => fmt(add(p.map(r => r[k]))); return p.length ? `${c}: Taahhüt ${t('due')} · Ödenen ${t('paid')} · Kalan ${t('remaining')} · Geciken ${t('overdue')}` : ''; }).filter(Boolean);
       summary.textContent = `${list.length} satır` + (totals.length ? ' | ' + totals.join(' | ') : ' | Bu görünümde taahhüt kaydı yok.');
     }
@@ -94,8 +100,10 @@
     const gbtn = [['kisi', 'Kişiler'], ['ilce', 'İlçeler']].map(([k, l]) => h('button', { class: 'btn' + (k === group ? ' primary' : ''), onclick: () => { group = k; gbtn.forEach((b, i) => b.classList.toggle('primary', i === (k === 'kisi' ? 0 : 1))); show(); } }, l));
     function icmal() {
       const list = table.view;
-      const t = new DataTable({ rows: list, rowId: r => r.id, showTotal: () => false, columns: [{ key: 'name', label: 'AD / CARİ KART', width: 200 }, { key: 'item', label: 'KALEM', width: 130 }, { key: 'cur', label: 'BİRİM', width: 60 },
-        ...MONTHS.map((n, m) => ({ key: 'm' + m, label: n.toLocaleUpperCase('tr'), width: 95, type: 'num', align: 'r', get: r => r.months[m] ? r.months[m].remaining : 0, fmt: r => r.months[m] && r.months[m].remaining ? fmt(r.months[m].remaining) : '' })), money('remaining', 'TOPLAM KALAN')] });
+      // Farklı para birimleri toplanmaz; her biri ayrı yazılır.
+      const t = new DataTable({ rows: list, rowId: r => r.id, showTotal: () => true,
+        totalRow: v => ({ name: 'GENEL TOPLAM', ...Object.fromEntries(MONTHS.map((_, m) => ['m' + m, total(v, r => r.months[m] ? r.months[m].remaining : 0)])), remaining: total(v, r => r.remaining) }), columns: [{ key: 'name', label: 'AD / CARİ KART', width: 200 }, { key: 'item', label: 'KALEM', width: 130 }, { key: 'cur', label: 'BİRİM', width: 60 },
+        ...MONTHS.map((n, m) => ({ key: 'm' + m, label: n.toLocaleUpperCase('tr'), width: 95, type: 'num', align: 'r', get: r => r.months[m] ? r.months[m].remaining : 0, fmt: r => r.months[m] && r.months[m].remaining ? fmt(r.months[m].remaining) : '' })), { ...money('remaining', 'TOPLAM KALAN', 150), cls: r => r.remaining > 0 ? 'c-kalan c-red' : 'c-kalan', totalCls: 'c-red' }] });
       const w = Win.open({ title: `Taahhüt İcmali (aylık kalan) - ${year}`, width: 1200, height: 640, body: h('div', { style: { display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 } }, t.host),
         foot: [h('button', { class: 'btn', onclick: () => t.exportExcel(`Taahhut_Icmali_${year}.xlsx`) }, 'Excel'), h('button', { class: 'btn dark', onclick: () => t.print(`Taahhüt İcmali ${year}`, '') }, 'PDF'), h('button', { class: 'btn', onclick: () => w.close() }, 'Kapat')] });
     }
@@ -106,10 +114,12 @@
       h('button', { class: 'btn', onclick: icmal }, 'İcmal Tablosu'), h('button', { class: 'btn', onclick: () => table.exportExcel(`Taahhut_Takip_${year}.xlsx`) }, 'Excel'), h('button', { class: 'btn dark', onclick: () => table.print(`Taahhüt Takip ${year}`, '') }, 'PDF')),
       summary, box(table), title, box(detail));
     load();
-    if (!Writer.canPlan()) return;
+    // ADMIN düğmeleri görür fakat kullanamaz (pasif); düzenleme yalnızca MEKSOFTDATA'dadır.
+    const locked = !Writer.canPlan();
+    if (locked && !(typeof Auth !== 'undefined' && Auth.user && Auth.user.key === 'admin')) return;
     const refresh = () => { const i = itemSel.value; itemSel.replaceChildren(...[['', 'Tüm Kalemler'], ...items().map(x => [x.name, x.name])].map(([v, l]) => h('option', { value: v }, l))); itemSel.value = i; load(); };
     const selected = () => table.getSelected()[0];
-    const btn = (l, fn) => h('button', { class: 'btn primary', onclick: Edit.guard(fn) }, l);
+    const btn = (l, fn) => { const b = h('button', { class: 'btn primary', onclick: Edit.guard(fn) }, l); if (locked) { b.disabled = true; b.title = 'Yalnızca MEKSOFTDATA kullanabilir.'; } return b; };
     host.insertBefore(bar(btn('Taahhüt Ekle / Düzenle', () => pickPlan(selected(), () => year, refresh)),
       btn('Planı Kaldır', async () => {
         const r = selected(); if (!r) return toast('Önce bir kayıt seçin.');

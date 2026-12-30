@@ -61,14 +61,16 @@ const Xlsx = (() => {
   /* ---------- Stil kaydı ---------- */
   // Her (tür, hizalama, toplam) birleşimi için hücre biçimi (xf) üretilir.
   function makeStyles() {
+    const api = { tone: '' };
     const xfs = [], map = new Map();
     const numFmts = { dec2: 164, date: 165, dec: 166 };   // 164: #,##0.00  165: dd.mm.yyyy  166: #,##0.####
     const builtin = { int: 3, text: 0, general: 0 };     // 3: #,##0
     function xf(kind, align, total) {
-      const key = kind + '|' + align + '|' + (total ? 1 : 0);
+      const tone = kind === 'head' ? '' : api.tone;
+      const key = kind + '|' + align + '|' + (total ? 1 : 0) + '|' + tone;
       if (map.has(key)) return map.get(key);
       const numFmtId = kind === 'head' ? 0 : (numFmts[kind] ?? builtin[kind] ?? 0);
-      const fontId = kind === 'head' ? 1 : (total ? 2 : 0);
+      const fontId = kind === 'head' ? 1 : tone ? { r: 3, g: 4, b: 5, rb: 6, gb: 7 }[tone] : (total ? 2 : 0);
       const fillId = kind === 'head' ? 2 : (total ? 3 : 0);
       const al = kind === 'head' ? '<alignment horizontal="center" vertical="center" wrapText="1"/>'
         : `<alignment horizontal="${align === 'r' ? 'right' : align === 'c' ? 'center' : (kind === 'text' ? 'left' : 'right')}" vertical="center"/>`;
@@ -79,20 +81,20 @@ const Xlsx = (() => {
     const xml = () => `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
 <numFmts count="3"><numFmt numFmtId="164" formatCode="#,##0.00"/><numFmt numFmtId="165" formatCode="dd\\.mm\\.yyyy"/><numFmt numFmtId="166" formatCode="#,##0.####"/></numFmts>
-<fonts count="3"><font><sz val="11"/><color rgb="FF1E293B"/><name val="Calibri"/><family val="2"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/><family val="2"/></font><font><b/><sz val="11"/><color rgb="FF172033"/><name val="Calibri"/><family val="2"/></font></fonts>
+<fonts count="8"><font><sz val="11"/><color rgb="FF1E293B"/><name val="Calibri"/><family val="2"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/><family val="2"/></font><font><b/><sz val="11"/><color rgb="FF172033"/><name val="Calibri"/><family val="2"/></font>${[['DC2626', 0], ['15803D', 0], ['1E293B', 1], ['DC2626', 1], ['15803D', 1]].map(([c, b]) => `<font>${b ? '<b/>' : ''}<sz val="11"/><color rgb="FF${c}"/><name val="Calibri"/><family val="2"/></font>`).join('')}</fonts>
 <fills count="4"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF1E293B"/><bgColor indexed="64"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFEEF1F6"/><bgColor indexed="64"/></patternFill></fill></fills>
 <borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border><left style="thin"><color rgb="FFCBD5E1"/></left><right style="thin"><color rgb="FFCBD5E1"/></right><top style="thin"><color rgb="FFCBD5E1"/></top><bottom style="thin"><color rgb="FFCBD5E1"/></bottom><diagonal/></border></borders>
 <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
 <cellXfs count="${xfs.length}">${xfs.join('')}</cellXfs>
 <cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>
 </styleSheet>`;
-    return { xf, xml };
+    return Object.assign(api, { xf, xml });
   }
 
   function safeSheetName(n) { n = String(n || 'Tablo').replace(/[\[\]:*?\/\\]/g, ' ').replace(/\s+/g, ' ').trim().replace(/^'+|'+$/g, ''); return (n || 'Tablo').slice(0, 31); }
 
   /* ---------- Çalışma kitabı ---------- */
-  async function build({ sheet = 'Tablo', headers = [], rows = [], totals = [], aligns = [] }) {
+  async function build({ sheet = 'Tablo', headers = [], rows = [], totals = [], aligns = [], styles = [], totalStyles = [] }) {
     const st = makeStyles(), nCols = headers.length;
     const widths = headers.map(l => Math.min(36, Math.max(12, String(l ?? '').length + 4)));
     const cellXml = (cell, r, c, total) => {
@@ -113,9 +115,10 @@ const Xlsx = (() => {
     const out = [];
     out.push(`<row r="1" ht="22" customHeight="1">${headers.map((l, i) => `<c r="${colName(i)}1" s="${st.xf('head', 'c', false)}" t="inlineStr"><is><t xml:space="preserve">${xmlEsc(l ?? '')}</t></is></c>`).join('')}</row>`);
     let r = 2;
-    for (const row of rows) { out.push(`<row r="${r}">${Array.from({ length: nCols }, (_, c) => cellXml(row[c], r, c, false)).join('')}</row>`); r++; }
+    for (const row of rows) { out.push(`<row r="${r}">${Array.from({ length: nCols }, (_, c) => (st.tone = (styles[r - 2] || [])[c] || '', cellXml(row[c], r, c, false))).join('')}</row>`); r++; }
     const lastData = r - 1;
-    for (const row of totals) { out.push(`<row r="${r}">${Array.from({ length: nCols }, (_, c) => cellXml(row[c], r, c, true)).join('')}</row>`); r++; }
+    for (const row of totals) { out.push(`<row r="${r}">${Array.from({ length: nCols }, (_, c) => (st.tone = totalStyles[c] || '', cellXml(row[c], r, c, true))).join('')}</row>`); r++; }
+    st.tone = '';
     const lastCell = colName(Math.max(0, nCols - 1)) + Math.max(1, r - 1);
     const cols = `<cols>${widths.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w.toFixed(2)}" customWidth="1"/>`).join('')}</cols>`;
     const filter = nCols && lastData >= 1 ? `<autoFilter ref="A1:${colName(nCols - 1)}${Math.max(1, lastData)}"/>` : '';

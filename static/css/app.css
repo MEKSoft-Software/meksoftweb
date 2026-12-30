@@ -621,3 +621,12 @@ body.mobile .dcard{padding:6px 9px;gap:2px;border-radius:8px}
 .msheet>div{width:100%;display:grid;grid-template-columns:repeat(3,1fr);gap:6px;padding:10px 10px calc(10px + env(safe-area-inset-bottom));background:#fff;border-radius:14px 14px 0 0}
 .msheet button{border:1px solid #cbd5e1;border-radius:8px;background:#f8fafc;color:#0f172a;padding:10px 4px;font-size:12px;font-weight:600}
 .msheet button.active{background:#e0e7ff;border-color:#818cf8}
+
+/* v0.8.62 */
+tr.c-late td,.dcard.c-late,.dcard.c-late *{color:#dc2626!important}
+tr.c-done td,.dcard.c-done,.dcard.c-done *{color:#15803d!important}
+td.c-kalan,.c-kalan{font-weight:700}
+td.c-red,.c-red{color:#dc2626!important;font-weight:700}
+.brand .kk{margin-top:7px;color:#fff;font-weight:800;font-size:15px;letter-spacing:1px}
+
+.btn:disabled,.btn:disabled:hover{opacity:.45;cursor:not-allowed;filter:grayscale(.6)}

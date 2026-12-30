@@ -312,8 +312,18 @@ function dimTabs(p, kind, data) {
 const SUB_DIM = { expense: { unit: 'expense_type1', expense_type1: 'expense_type2', budget_class: 'expense_type1', person_name: 'expense_type1' }, income: { budget_class: 'infak_type' } };
 // Simit için ilk 14 kalem + "Diğer"; ortadaki toplam tüm kalemleri kapsar.
 const unspecified = v => /belirtilmemi/i.test(v);
+// Telefon: tam genişlikte simit + altında tek liste (ad, tutar, yüzde).
+function donutMobile(list, title) {
+  const tot = sum(list, i => i.value), center = `${fmt(tot)} TL`;
+  if (!tot) return Ch.empty(320, 240);
+  const shown = list.length > 15 ? [...list.slice(0, 14), { label: 'Diğer', value: sum(list.slice(14), i => i.value) }] : list;
+  const pct = v => (v / tot * 100).toLocaleString('tr-TR', { maximumFractionDigits: 1 });
+  return `<div class="mdonut"><b>${esc(title)}</b>${Ch.pie(shown, { w: 340, h: 340, center, bare: true })}` +
+    shown.map((it, i) => `<div class="mrow"><i style="background:${it.color || Ch.pal[i % Ch.pal.length]}"></i><span>${esc(it.label)}</span><em>${fmt(it.value)} TL<small>%${pct(it.value)}</small></em></div>`).join('') + '</div>';
+}
 function donutSvg(items, w, hh, title) {
   const list = items.filter(i => i.value > 0).sort((a, b) => b.value - a.value), rest = list.slice(15);
+  if (isMob()) return donutMobile(list, title);
   const shown = rest.length ? [...list.slice(0, 14), { label: 'Diğer', value: sum(list.slice(14), i => i.value) }] : list;
   return Ch.pie(shown, { w, h: hh, title, values: true, boldValues: false, center: `${fmt(sum(list, i => i.value))} TL` });
 }
@@ -341,6 +351,7 @@ function dimReport(p, kind, data, label, key) {
   });
   const fn = (w, hh) => {
     const src = (t.getSelected().length ? t.getSelected() : t.getView()).filter(r => !(exclUnspec && fk(r.cat).startsWith('belirtilmemi')) && r.tl > 0).sort((a, b) => b.tl - a.tl).slice(0, 20);
+    if (isMob()) return donutSvg((t.getSelected().length ? t.getSelected() : t.getView()).filter(r => !(exclUnspec && fk(r.cat).startsWith('belirtilmemi'))).map(r => ({ label: r.cat, value: r.tl })), w, hh, `${label} - TL`);
     return `<div style="display:flex;gap:8px">${Ch.barH(src.map(r => ({ label: r.cat, value: r.tl })), { w: Math.floor(w * 0.55), h: hh, title: `${label} - TL`, color: isIncome() ? Ch.INC : Ch.EXP })}${donutSvg((t.getSelected().length ? t.getSelected() : t.getView()).filter(r => !(exclUnspec && fk(r.cat).startsWith('belirtilmemi'))).map(r => ({ label: r.cat, value: r.tl })), Math.floor(w * 0.43), hh, 'Dağılım')}</div>`;
   };
   const isIncome = () => kind === 'income';

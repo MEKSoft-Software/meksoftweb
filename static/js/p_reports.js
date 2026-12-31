@@ -352,7 +352,9 @@ function dimReport(p, kind, data, label, key) {
   const fn = (w, hh) => {
     const src = (t.getSelected().length ? t.getSelected() : t.getView()).filter(r => !(exclUnspec && fk(r.cat).startsWith('belirtilmemi')) && r.tl > 0).sort((a, b) => b.tl - a.tl).slice(0, 20);
     if (isMob()) return donutSvg((t.getSelected().length ? t.getSelected() : t.getView()).filter(r => !(exclUnspec && fk(r.cat).startsWith('belirtilmemi'))).map(r => ({ label: r.cat, value: r.tl })), w, hh, `${label} - TL`);
-    return `<div style="display:flex;gap:8px">${Ch.barH(src.map(r => ({ label: r.cat, value: r.tl })), { w: Math.floor(w * 0.55), h: hh, title: `${label} - TL`, color: isIncome() ? Ch.INC : Ch.EXP })}${donutSvg((t.getSelected().length ? t.getSelected() : t.getView()).filter(r => !(exclUnspec && fk(r.cat).startsWith('belirtilmemi'))).map(r => ({ label: r.cat, value: r.tl })), Math.floor(w * 0.43), hh, 'Dağılım')}</div>`;
+    // Bilgisayar: üstte çubuk grafik, altında tam genişlikte büyük simit.
+    const barHeight = Math.max(170, Math.min(src.length * 32 + 50, 640));
+    return `<div class="dstack">${Ch.barH(src.map(r => ({ label: r.cat, value: r.tl })), { w, h: barHeight, title: `${label} - TL`, color: isIncome() ? Ch.INC : Ch.EXP })}${donutSvg((t.getSelected().length ? t.getSelected() : t.getView()).filter(r => !(exclUnspec && fk(r.cat).startsWith('belirtilmemi'))).map(r => ({ label: r.cat, value: r.tl })), w, Math.max(460, hh - barHeight), 'Dağılım')}</div>`;
   };
   const isIncome = () => kind === 'income';
   const cb = chartBox(fn, `${label} Raporu`); t.o.onSelect = rows => { App.setSelection(selSummaryOf(rows)); cb.redraw && cb.redraw(); };

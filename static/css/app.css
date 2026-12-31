@@ -642,3 +642,7 @@ body.mobile .win .chartbox:has(.mdonut){height:100%;min-height:0}
 .mrow span{flex:1;min-width:0;overflow-wrap:anywhere}
 .mrow em{font-style:normal;font-weight:700;text-align:right;white-space:nowrap}
 .mrow small{display:block;font-weight:400;color:#64748b}
+
+/* v0.8.67 — çubuk üstte, simit altta */
+.chartbox:has(.dstack){display:block;overflow:auto}
+.dstack svg+svg{margin-top:10px;border-top:1px solid #e2e8f0}

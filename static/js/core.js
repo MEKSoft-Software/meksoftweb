@@ -178,7 +178,19 @@ const Print = {
     const tot = totalRows.map(r => `<tr class="total">${r.map((v, i) => `<td class="${al(i)}"${tn(i, null)}>${esc(v)}</td>`).join('')}</tr>`).join('');
     Print.open(title, `<h1>${esc(title)}</h1><div class="sub">${esc(subtitle || '')} — ${new Date().toLocaleString('tr-TR')}</div><table><thead><tr>${head}</tr></thead><tbody>${body}${tot}</tbody></table>`, landscape);
   },
-  chart(title, svg) { Print.open(title, `<h1>${esc(title)}</h1><div class="sub">${new Date().toLocaleString('tr-TR')}</div>${svg}`, true); },
+  chart(title, svg) {
+    // Her grafik tek sayfaya sığacak boyda basılır; başlığın altı boş kalıp grafik sonraki sayfaya kaymaz.
+    const css = '<style>.dstack svg{display:block;margin:0 auto;max-width:100%;height:auto;max-height:160mm;break-inside:avoid}.dstack svg+svg{break-before:page;max-height:180mm}'
+      + '.mdonut{text-align:center}.mdonut svg{display:block;margin:0 auto;max-height:120mm}.mrow{display:flex;gap:8px;text-align:left;padding:3px 0;border-top:1px solid #ddd;break-inside:avoid}'
+      + '.mrow i{width:10px;height:10px;-webkit-print-color-adjust:exact;print-color-adjust:exact}.mrow span{flex:1}.mrow em{font-style:normal}.mrow small{margin-left:8px}</style>';
+    // Çubuk + simit okunaklı kalacak boyda sığıyorsa (toplam ≤ 950 birim) aynı sayfaya, sığmıyorsa iki sayfaya basılır.
+    let one = '';
+    const hs = String(svg).startsWith('<div class="dstack">') ? [...String(svg).matchAll(/<svg width="[\d.]+" height="([\d.]+)"/g)].map(m => +m[1]) : [];
+    const total = hs.reduce((t, v) => t + v, 0);
+    if (hs.length === 2 && total <= 950) one = '<style>' + hs.map((v, i) => `.dstack svg:nth-of-type(${i + 1}){height:${(v / total * 170).toFixed(1)}mm;width:100%;max-height:none}`).join('')
+      + '.dstack svg+svg{break-before:auto;margin-top:0}</style>';
+    Print.open(title, `${css}${one}<h1>${esc(title)}</h1><div class="sub">${new Date().toLocaleString('tr-TR')}</div>${svg}`, true);
+  },
 };
 function downloadText(name, text, mime = 'text/csv;charset=utf-8') {
   const a = h('a', { href: URL.createObjectURL(new Blob(['﻿' + text], { type: mime })), download: name });

@@ -24,7 +24,7 @@ const Audit = (() => {
   const EVENT_PREFIX = 'meksoft_web_islem_', LOG_FILE = 'meksoft_islem_gunlugu.json';
   const KEEP_MS = 14 * 24 * 3600 * 1000, MAX_EVENTS = 2000, MAX_TEXT = 300;
   const KNOWN = ['GİRİŞ', 'GİRİŞ BAŞARISIZ', 'OTURUM KİLİDİ', 'OTURUM AÇILDI', 'ÇIKIŞ', 'GÜNLÜK GÖRÜNTÜLEME', 'GÜNLÜK DIŞA AKTARMA'];
-  let st = null, early = [], flushTimer = 0, flushing = false, openWin = null;
+  let st = null, early = [], flushTimer = 0, retryTimer = 0, flushing = false, openWin = null;
   const pad = n => String(n).padStart(2, '0');
   const rand = (n = 3) => [...crypto.getRandomValues(new Uint8Array(n))].map(b => b.toString(16).padStart(2, '0')).join('').toUpperCase();
   const persist = () => { try { if (st) IDB.set('audit', st); } catch (e) { } };
@@ -76,7 +76,7 @@ const Audit = (() => {
       st.events.forEach(e => { e.sent = true; }); persist();
       return { status: 'uploaded' };
     } catch (e) {
-      setTimeout(() => schedule(0), 120000);                       // izin / ağ sorunu: iki dakika sonra yeniden dene
+      clearTimeout(retryTimer); retryTimer = setTimeout(() => schedule(0), 120000);                       // izin / ağ sorunu: iki dakika sonra yeniden dene
       return { status: 'failed', error: (e && e.message) || String(e) };
     } finally { flushing = false; }
   }

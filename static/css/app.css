@@ -646,3 +646,18 @@ body.mobile .win .chartbox:has(.mdonut){height:100%;min-height:0}
 /* v0.8.67 — çubuk üstte, simit altta */
 .chartbox:has(.dstack){display:block;overflow:auto}
 .dstack svg+svg{margin-top:10px;border-top:1px solid #e2e8f0}
+
+/* Sol menü: seçili sekmenin çubuk rengi (masaüstü programıyla aynı) */
+.nav button[data-id="income"].active{box-shadow:inset 3px 0 #4ade80} /* Gelir */
+.nav button[data-id="expense"].active{box-shadow:inset 3px 0 #fb7185} /* Gider */
+.nav button[data-id="parties"].active{box-shadow:inset 3px 0 #15803d} /* Cari Hesaplar: koyu yeşil */
+.nav button[data-id="accounts"].active{box-shadow:inset 3px 0 #fb923c} /* turuncu */
+.nav button[data-id="cheques"].active{box-shadow:inset 3px 0 #f472b6} /* pembe */
+.nav button[data-id="notes"].active{box-shadow:inset 3px 0 #f472b6} /* pembe */
+.nav button[data-id="commit"].active{box-shadow:inset 3px 0 #c8a27a} /* açık kahverengi */
+.nav button[data-id="personnel"].active{box-shadow:inset 3px 0 #facc15} /* sarı */
+.nav button[data-id="budget"].active{box-shadow:inset 3px 0 #ffffff} /* beyaz */
+.nav button[data-id="reminders"].active{box-shadow:inset 3px 0 #fb923c} /* turuncu */
+.nav button[data-id="reports"].active{box-shadow:inset 3px 0 #22c55e} /* yeşil */
+.nav button[data-id="maintenance"].active{box-shadow:inset 3px 0 #3b82f6} /* mavi */
+.nav button[data-id="about"].active{box-shadow:inset 3px 0 #2dd4bf} /* turkuaz */
